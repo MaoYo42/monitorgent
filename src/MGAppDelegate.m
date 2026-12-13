@@ -45,6 +45,7 @@ typedef NS_ENUM(NSInteger, MGStatusExtra) {
 static NSString *const kMGConfigVersionKey = @"MGConfigVersion";
 static NSString *const kMGAppearanceKey = @"MGAppearance";     // 0 跟随系统 / 1 浅色 / 2 深色
 static NSString *const kMGStyleKey      = @"MGStyle";          // 0 玻璃 / 1 实心
+static NSString *const kMGIconStyleKey  = @"MGIconStyle";      // 0 胶囊液柱 / 1 空心圆环
 
 // 趋势图固定覆盖约 90 秒；点数随刷新间隔换算，间隔慢就少存点、快就多存点，窗口时长保持一致。
 static const NSTimeInterval kMGHistoryWindow = 90.0;
@@ -87,6 +88,7 @@ static NSUInteger MGHistoryCapacity(NSTimeInterval interval) {
     NSTimeInterval _interval;
     MGAppearance _appearance;
     MGStyle _style;
+    MGGaugeStyle _iconStyle;
 }
 
 #pragma mark - 生命周期
@@ -124,6 +126,7 @@ static NSUInteger MGHistoryCapacity(NSTimeInterval interval) {
     _extra = (MGStatusExtra)[defaults integerForKey:kMGExtraKey];
     _appearance = (MGAppearance)[defaults integerForKey:kMGAppearanceKey];
     _style = (MGStyle)[defaults integerForKey:kMGStyleKey];
+    _iconStyle = (MGGaugeStyle)[defaults integerForKey:kMGIconStyleKey];
     _interval = [defaults doubleForKey:kMGIntervalKey];
     if (_interval < 0.5) _interval = 1.0;
 
@@ -640,7 +643,7 @@ static const CGFloat kMGStatusIconSize = 16;
     NSImage *img = MGStatusCompositeImage(ringFrac, level, ringText,
                                           showThermo, extraTemp, batteryTemp, tempText,
                                           kMGStatusIconSize, scale, menuDark,
-                                          _lastThrottle.throttled);
+                                          _lastThrottle.throttled, _iconStyle);
     NSMutableArray *desc = [NSMutableArray array];
     [desc addObject:[NSString stringWithFormat:@"内存压力 %@",
                      level >= 4 ? @"危急" : (level >= 2 ? @"偏紧" : @"正常")]];
@@ -741,6 +744,28 @@ static const CGFloat kMGStatusIconSize = 16;
     }
     intervalRoot.submenu = intervalMenu;
     [menu addItem:intervalRoot];
+
+    // 菜单栏标记：胶囊液柱 / 空心圆环（同一份压力数据，只换画法）
+    NSMenuItem *gaugeRoot = [[NSMenuItem alloc] initWithTitle:@"菜单栏标记" action:nil keyEquivalent:@""];
+    NSMenu *gaugeMenu = [[NSMenu alloc] init];
+    NSArray *gauges = @[
+        @[@"胶囊液柱（默认）", @(MGGaugeStylePill)],
+        @[@"空心圆环",         @(MGGaugeStyleRing)],
+    ];
+    for (NSArray *pair in gauges) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:pair[0]
+                                                     action:@selector(changeIconStyle:)
+                                              keyEquivalent:@""];
+        item.target = self;
+        item.tag = [pair[1] integerValue];
+        item.state = (_iconStyle == item.tag) ? NSControlStateValueOn : NSControlStateValueOff;
+        if (item.tag == MGGaugeStyleRing) {
+            item.toolTip = @"从 12 点顺时针扫过的进度弧，圆心留空；0% 时只剩一圈淡轨道。";
+        }
+        [gaugeMenu addItem:item];
+    }
+    gaugeRoot.submenu = gaugeMenu;
+    [menu addItem:gaugeRoot];
 
     // 外观
     NSMenuItem *appearanceRoot = [[NSMenuItem alloc] initWithTitle:@"外观" action:nil keyEquivalent:@""];
@@ -902,6 +927,12 @@ static const CGFloat kMGStatusIconSize = 16;
 - (void)changeExtra:(NSMenuItem *)sender {
     _extra = (MGStatusExtra)sender.tag;
     [[NSUserDefaults standardUserDefaults] setInteger:_extra forKey:kMGExtraKey];
+    if (_lastSnapshot) [self updateStatusTitle:_lastSnapshot];
+}
+
+- (void)changeIconStyle:(NSMenuItem *)sender {
+    _iconStyle = (MGGaugeStyle)sender.tag;
+    [[NSUserDefaults standardUserDefaults] setInteger:_iconStyle forKey:kMGIconStyleKey];
     if (_lastSnapshot) [self updateStatusTitle:_lastSnapshot];
 }
 

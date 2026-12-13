@@ -9,6 +9,7 @@
 #import "MGSampler.h"
 #import "MGPanelView.h"
 #import "MGStatusIcon.h"
+#import "MGTheme.h"
 #import "MGSpikeFilter.h"
 #include <math.h>
 #include <stdio.h>
@@ -157,8 +158,10 @@ int MGMainSelfTest(void) {
                    p.residentBytes / 1048576.0, p.footprint / 1048576.0, p.cpuPercent);
         }
 
+        BOOL iconOK = MGStatusIconRunSelfTest();
+
         printf("\n");
-        return 0;
+        return iconOK ? 0 : 1;
     }
 }
 
@@ -487,6 +490,12 @@ static int MGRenderPanelCommon(MGSnapshot *snap,
 
 int MGRenderFixtureToPNG(const char *path, BOOL dark, NSInteger page) {
     @autoreleasepool {
+        // 金标基准日：2026-12-09（周三）23:00（跟现存金标一致）。fixture 里的「今天/昨天」「近 7 天」标签都以它为基准，
+        // 否则每过一天星期标签就转一格，金标必然对不上（之前的 0.15.1 金标就是这么漂掉的）。
+        NSDateComponents *fixed = [[NSDateComponents alloc] init];
+        fixed.year = 2026; fixed.month = 12; fixed.day = 9; fixed.hour = 23;
+        NSDate *fixedDate = [[NSCalendar currentCalendar] dateFromComponents:fixed];
+        MGSetNowOverride(fixedDate ? [fixedDate timeIntervalSince1970] : 0);
         NSArray<NSNumber *> *power, *temp, *mem, *cu, *cs, *nd, *nu, *dr, *dw;
         MGFixtureHistories(&power, &temp, &mem, &cu, &cs, &nd, &nu, &dr, &dw);
         return MGRenderPanelCommon(MGFixtureSnapshot(), power, temp, mem, cu, cs,

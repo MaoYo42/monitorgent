@@ -53,7 +53,9 @@ int main(int argc, const char *argv[]) {
                 return MGRenderTempIconsToPNG(argv[i + 1]);
             }
             if (strcmp(argv[i], "--render-icons") == 0 && i + 1 < argc) {
-                NSImage *sheet = MGPressureIconSheet(110);
+                MGGaugeStyle sheetStyle = MGGaugeStylePill;
+                if (i + 2 < argc && strcmp(argv[i + 2], "ring") == 0) sheetStyle = MGGaugeStyleRing;
+                NSImage *sheet = MGPressureIconSheetStyle(110, sheetStyle);
                 NSData *tiff = [sheet TIFFRepresentation];
                 NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:tiff];
                 NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
@@ -64,17 +66,19 @@ int main(int argc, const char *argv[]) {
             if (strcmp(argv[i], "--render-status") == 0 && i + 1 < argc) {
                 // 模拟菜单栏组合：压力胶囊 压力数 ｜ 温度计 温度数（深/浅两行）
                 CGFloat scale = 2.0, iconSize = 18;
+                MGGaugeStyle gaugeStyle = MGGaugeStylePill;
+                if (i + 2 < argc && strcmp(argv[i + 2], "ring") == 0) gaugeStyle = MGGaugeStyleRing;
                 NSString *pct = @"54%", *temp = @"25.9°C";
                 // 四行：深/浅 × 常态/降频红点，一眼对照红点有没有糊住数字
                 NSImage *rows[4];
                 rows[0] = MGStatusCompositeImage(0.54, 2, pct, YES, 25.9, YES, temp,
-                                                 iconSize, scale, YES, NO);
+                                                 iconSize, scale, YES, NO, gaugeStyle);
                 rows[1] = MGStatusCompositeImage(0.54, 2, pct, YES, 25.9, YES, temp,
-                                                 iconSize, scale, YES, YES);
+                                                 iconSize, scale, YES, YES, gaugeStyle);
                 rows[2] = MGStatusCompositeImage(0.54, 2, pct, YES, 25.9, YES, temp,
-                                                 iconSize, scale, NO, NO);
+                                                 iconSize, scale, NO, NO, gaugeStyle);
                 rows[3] = MGStatusCompositeImage(0.54, 2, pct, YES, 25.9, YES, temp,
-                                                 iconSize, scale, NO, YES);
+                                                 iconSize, scale, NO, YES, gaugeStyle);
                 CGFloat W = 0;
                 for (int i = 0; i < 4; i++) W = MAX(W, rows[i].size.width);
                 W += 32;

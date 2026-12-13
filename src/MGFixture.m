@@ -7,6 +7,7 @@
 //
 
 #import "MGFixture.h"
+#import "MGTheme.h"
 
 static MGProcessInfo *FixtureProc(int pid, NSString *name, uint64_t footprint,
                                   uint64_t resident, double cpu) {
@@ -368,7 +369,7 @@ NSDictionary<NSString *, NSNumber *> *MGFixtureAlertDays(void) {
     NSDateFormatter *df = [[NSDateFormatter alloc] init];
     df.dateFormat = @"yyyy-MM-dd";
     NSCalendar *cal = [NSCalendar currentCalendar];
-    NSDate *today = [cal startOfDayForDate:[NSDate date]];
+    NSDate *today = [cal startOfDayForDate:MGNowDate()];
 
     // 固定在「今天 -2 / -4 / -6」三天各 1 条，保证金标里的「本周 N 条」不随日期变
     NSMutableDictionary<NSString *, NSNumber *> *out = [NSMutableDictionary dictionary];
@@ -385,7 +386,7 @@ NSDictionary<NSString *, NSNumber *> *MGFixtureThrottleDays(void) {
     NSDateFormatter *df = [[NSDateFormatter alloc] init];
     df.dateFormat = @"yyyy-MM-dd";
     NSCalendar *cal = [NSCalendar currentCalendar];
-    NSDate *today = [cal startOfDayForDate:[NSDate date]];
+    NSDate *today = [cal startOfDayForDate:MGNowDate()];
 
     // 与 MGFixtureDailyBoard 的高温日对应：第 4 天 88°C、第 6 天 93°C 各有降频
     NSMutableDictionary<NSString *, NSNumber *> *out = [NSMutableDictionary dictionary];
@@ -412,8 +413,8 @@ NSDictionary<NSString *, id> *MGFixtureDailyBoard(void) {
 
     // 峰值时刻：跟 93°C 那根柱子（昨天）对齐，取昨天 14:30
     NSCalendar *cal = [NSCalendar currentCalendar];
-    NSDate *yday = [cal dateByAddingUnit:NSCalendarUnitDay value:-1 toDate:[NSDate date] options:0];
-    NSDate *midnight = [cal startOfDayForDate:yday ?: [NSDate date]];
+    NSDate *yday = [cal dateByAddingUnit:NSCalendarUnitDay value:-1 toDate:MGNowDate() options:0];
+    NSDate *midnight = [cal startOfDayForDate:yday ?: MGNowDate()];
     NSDate *peakDay = [cal dateByAddingUnit:NSCalendarUnitHour value:14 toDate:midnight options:0];
     NSDate *peakAt = [cal dateByAddingUnit:NSCalendarUnitMinute value:30 toDate:peakDay ?: midnight options:0];
 

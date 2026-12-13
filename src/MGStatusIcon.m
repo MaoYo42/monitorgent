@@ -61,6 +61,52 @@ static void MGDrawGaugePill(NSRect box, double fraction, NSColor *color, BOOL da
     [liquidPath fill];
 }
 
+#pragma mark - 圆环（可选样式）
+
+CGFloat MGGaugeIconWidth(MGGaugeStyle style, CGFloat pointSize) {
+    // 胶囊按 0.46 宽高比；圆环给一个更大的正方形，否则环宽在 18pt 高度下只有 1 个像素粗
+    return (style == MGGaugeStyleRing) ? pointSize * 0.88 : pointSize * 0.46;
+}
+
+void MGDrawGaugeRing(NSRect box, double fraction, NSColor *color, BOOL dark) {
+    CGFloat h = MIN(box.size.width, box.size.height);
+    if (h < 3) return;
+
+    NSColor *track = dark ? [NSColor colorWithWhite:1.0 alpha:0.26]
+                          : [NSColor colorWithWhite:0.0 alpha:0.20];
+    CGFloat lw = MAX(1.4, h * 0.150);      // 环宽：18pt 图标下约 2.7pt，既能认出环又不至于挤成实心点
+    CGFloat r = (h * 0.96 - lw) / 2.0;     // 外径 0.96h，留一点边给抗锯齿
+    NSPoint c = NSMakePoint(NSMidX(box), NSMidY(box));
+    NSRect oval = NSMakeRect(c.x - r, c.y - r, r * 2, r * 2);
+
+    NSBezierPath *ring = [NSBezierPath bezierPathWithOvalInRect:oval];
+    ring.lineWidth = lw;
+    [track setStroke];
+    [ring stroke];
+
+    double f = fraction;
+    if (isnan(f)) f = 0;
+    f = MAX(0.0, MIN(1.0, f));
+    if (f <= 0.004) return;               // 0% 就只剩一圈淡轨道，和参考图的空环一致
+
+    if (f >= 0.995) {                     // 满环直接画整圈，避免起止点接缝
+        NSBezierPath *full = [NSBezierPath bezierPathWithOvalInRect:oval];
+        full.lineWidth = lw;
+        [color setStroke];
+        [full stroke];
+        return;
+    }
+
+    // 12 点起顺时针：Cocoa 角度 0 在 +x 轴、逆时针为正，clockwise:YES 从 90° 往下走到 90-360f
+    NSBezierPath *arc = [NSBezierPath bezierPath];
+    arc.lineWidth = lw;
+    arc.lineCapStyle = NSLineCapStyleRound;
+    [arc appendBezierPathWithArcWithCenter:c radius:r
+                                  startAngle:90.0 endAngle:90.0 - 360.0 * f clockwise:YES];
+    [color setStroke];
+    [arc stroke];
+}
+
 NSImage *MGPressureRingImage(double fraction, int level, CGFloat pointSize, CGFloat scale,
                              BOOL dark) {
     if (scale <= 0) scale = 2.0;
@@ -98,6 +144,10 @@ NSImage *MGPressureRingImage(double fraction, int level, CGFloat pointSize, CGFl
 }
 
 NSImage *MGPressureIconSheet(CGFloat cellSize) {
+    return MGPressureIconSheetStyle(cellSize, MGGaugeStylePill);
+}
+
+NSImage *MGPressureIconSheetStyle(CGFloat cellSize, MGGaugeStyle style) {
     CGFloat pad = 14;
     CGFloat count = 3;
     CGFloat w = cellSize * count + pad * (count + 1);
@@ -116,7 +166,11 @@ NSImage *MGPressureIconSheet(CGFloat cellSize) {
     };
     for (int i = 0; i < 3; i++) {
         NSRect cell = NSMakeRect(pad + i * (cellSize + pad), pad, cellSize, cellSize);
-        MGDrawGaugePill(cell, cases[i].fraction, MGPressureRingColor(cases[i].level), YES);
+        if (style == MGGaugeStyleRing) {
+            MGDrawGaugeRing(cell, cases[i].fraction, MGPressureRingColor(cases[i].level), YES);
+        } else {
+            MGDrawGaugePill(cell, cases[i].fraction, MGPressureRingColor(cases[i].level), YES);
+        }
     }
 
     [sheet unlockFocus];
@@ -297,7 +351,7 @@ static void MGStatusDrawText(NSString *s, CGFloat x, CGFloat h, CGFloat w,
 NSImage *MGStatusCompositeImage(double ringFrac, int pressureLevel, NSString *ringText,
                                 BOOL showThermometer, double tempC, BOOL batteryTemp,
                                 NSString *tempText, CGFloat ringSize, CGFloat scale, BOOL dark,
-                                BOOL alert) {
+                                BOOL alert, MGGaugeStyle gaugeStyle) {
     // 菜单栏排布：压力胶囊 压力数 ｜ 温度计 温度数
     // 文字也画进位图里，是为了能精确控制"图标-数字-分隔线"的节奏；
     // NSStatusItem 只有一个 image + 一个 attributedTitle，做不到图标夹在文字中间。
@@ -311,7 +365,7 @@ NSImage *MGStatusCompositeImage(double ringFrac, int pressureLevel, NSString *ri
     const CGFloat sepW = 1.0;
 
     CGFloat h = ringSize;
-    CGFloat pillW = ringSize * 0.46;    // 与 MGDrawGaugePill 的宽高比保持一致
+    CGFloat iconW = MGGaugeIconWidth(gaugeStyle, ringSize);   // 胶囊 0.46 宽，圆环 0.88 宽
     CGFloat ringTextW = MGStatusTextWidth(ringText, font);
     CGFloat thermoW = showThermometer ? ringSize * 0.70 : 0;
     CGFloat tempTextW = showThermometer ? MGStatusTextWidth(tempText, font) : 0;
@@ -319,14 +373,14 @@ NSImage *MGStatusCompositeImage(double ringFrac, int pressureLevel, NSString *ri
 
     CGFloat x = 0;
     CGFloat ringX = x;
-    x += pillW;
+    x += iconW;
     CGFloat ringTextX = 0;
     if (ringTextW > 0) { x += gapIconText; ringTextX = x; x += ringTextW; }
     CGFloat sepX = 0;
     if (hasSep) { x += gapTextSep; sepX = x; x += sepW + gapSepIcon; }
     CGFloat thermoX = x;
     if (showThermometer) { x += thermoW + gapIconText2 + tempTextW; }
-    CGFloat totalW = MAX(x, pillW);
+    CGFloat totalW = MAX(x, iconW);
 
     NSInteger pxW = (NSInteger)lround(totalW * scale);
     NSInteger pxH = (NSInteger)lround(h * scale);
@@ -349,15 +403,21 @@ NSImage *MGStatusCompositeImage(double ringFrac, int pressureLevel, NSString *ri
     [NSGraphicsContext saveGraphicsState];
     NSGraphicsContext.currentContext = ctx;
 
-    // 注意：这里传 pillW 宽的盒子（不是 ringSize），否则会在图标盒里居中留出半侧空白，
-    // 把「图标 → 数字」的间距吃掉，数字会贴到胶囊上。
-    MGDrawGaugePill(NSMakeRect(ringX, 0, pillW, ringSize), ringFrac,
-                    MGPressureRingColor(pressureLevel), dark);
+    // 注意：这里传 iconW 宽的盒子（不是 ringSize），否则会在图标盒里居中留出半侧空白，
+    // 把「图标 → 数字」的间距吃掉，数字会贴到标记上。
+    NSRect markRect = NSMakeRect(ringX, (ringSize - MIN(iconW, ringSize)) / 2.0,
+                                 iconW, MIN(iconW, ringSize));
+    if (gaugeStyle == MGGaugeStyleRing) {
+        MGDrawGaugeRing(markRect, ringFrac, MGPressureRingColor(pressureLevel), dark);
+    } else {
+        MGDrawGaugePill(NSMakeRect(ringX, 0, iconW, ringSize), ringFrac,
+                        MGPressureRingColor(pressureLevel), dark);
+    }
 
     // 降频红点：贴在胶囊右上角外侧，不改变整体宽度预算（menu bar 已经很挤）
     if (alert) {
         CGFloat d = MAX(2.6, ringSize * 0.20);
-        NSRect dotRect = NSMakeRect(ringX + pillW - d * 0.35, ringSize - d * 0.75, d, d);
+        NSRect dotRect = NSMakeRect(ringX + iconW - d * 0.35, ringSize - d * 0.75, d, d);
         NSBezierPath *dot = [NSBezierPath bezierPathWithOvalInRect:dotRect];
         // 先垫一圈背景色描边，避免压在浅色壁纸上糊掉
         NSColor *halo = dark ? [NSColor colorWithWhite:0.10 alpha:1.0]
@@ -420,4 +480,80 @@ NSImage *MGTempIconSheet(CGFloat cellH) {
     }
     [sheet unlockFocus];
     return sheet;
+}
+
+#pragma mark - 自检
+
+static NSBitmapImageRep *MGRenderGaugeRep(MGGaugeStyle style, double f, NSInteger px) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                    pixelsWide:px pixelsHigh:px
+                                                                 bitsPerSample:8 samplesPerPixel:4
+                                                                        hasAlpha:YES isPlanar:NO
+                                                                  colorSpaceName:NSDeviceRGBColorSpace
+                                                                     bytesPerRow:0 bitsPerPixel:0];
+    if (!rep) return nil;
+    rep.size = NSMakeSize(px, px);
+    NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    if (!ctx) return nil;
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = ctx;
+    [[NSColor colorWithWhite:0.1 alpha:1.0] setFill];
+    NSRectFill(NSMakeRect(0, 0, px, px));
+    NSRect box = NSMakeRect(4, 4, px - 8, px - 8);
+    if (style == MGGaugeStyleRing) {
+        MGDrawGaugeRing(box, f, MGPressureRingColor(1), YES);
+    } else {
+        MGDrawGaugePill(box, f, MGPressureRingColor(1), YES);
+    }
+    [NSGraphicsContext restoreGraphicsState];
+    return rep;
+}
+
+/// 统计「压力色」像素：绿 #34C759 的 G 明显高于 R/B，轨道灰三通道相等，
+/// 用 |g-r|+|g-b| 判色比判具体色值稳，三档颜色都能命中。
+static NSInteger MGCountGaugePixels(NSBitmapImageRep *rep, NSInteger x0, NSInteger x1) {
+    if (!rep) return -1;
+    NSInteger w = rep.pixelsWide, h = rep.pixelsHigh;
+    unsigned char *data = rep.bitmapData;
+    NSUInteger bpr = rep.bytesPerRow;
+    NSInteger n = 0;
+    for (NSInteger y = 0; y < h; y++) {
+        unsigned char *row = data + y * bpr;
+        for (NSInteger x = MAX(0, x0); x < MIN(w, x1); x++) {
+            unsigned char *p = row + x * 4;
+            NSInteger d = labs((NSInteger)p[1] - (NSInteger)p[0]) + labs((NSInteger)p[1] - (NSInteger)p[2]);
+            if (d > 60) n++;
+        }
+    }
+    return n;
+}
+
+BOOL MGStatusIconRunSelfTest(void) {
+    BOOL ok = YES;
+    CGFloat ps = 18.0;
+    printf("\n[菜单栏标记]\n");
+    CGFloat pillW = MGGaugeIconWidth(MGGaugeStylePill, ps);
+    CGFloat ringW = MGGaugeIconWidth(MGGaugeStyleRing, ps);
+    printf("  宽度           胶囊 %.1fpt / 圆环 %.1fpt  %s\n", pillW, ringW, ringW > pillW ? "OK" : "✗");
+    if (!(ringW > pillW)) ok = NO;
+
+    NSInteger px = 96, mid = px / 2;
+    NSInteger empty = MGCountGaugePixels(MGRenderGaugeRep(MGGaugeStyleRing, 0.0, px), 0, px);
+    NSInteger halfAll = MGCountGaugePixels(MGRenderGaugeRep(MGGaugeStyleRing, 0.5, px), 0, px);
+    NSInteger halfLeft = MGCountGaugePixels(MGRenderGaugeRep(MGGaugeStyleRing, 0.5, px), 0, mid - 8);
+    NSInteger full = MGCountGaugePixels(MGRenderGaugeRep(MGGaugeStyleRing, 1.0, px), 0, px);
+    printf("  圆环 0%%        彩色像素 %ld  %s\n", (long)empty, empty == 0 ? "OK（只剩轨道）" : "✗");
+    if (empty != 0) ok = NO;
+    printf("  圆环 50%%       彩色像素 %ld（左半 %ld）  %s\n", (long)halfAll, (long)halfLeft,
+           (halfAll > 200 && halfLeft < 8) ? "OK（12 点起顺时针）" : "✗");
+    if (!(halfAll > 200 && halfLeft < 8)) ok = NO;
+    printf("  圆环 100%%      彩色像素 %ld  %s\n", (long)full, full > halfAll * 3 / 2 ? "OK" : "✗");
+    if (!(full > halfAll * 3 / 2)) ok = NO;
+
+    NSImage *pillImg = MGStatusCompositeImage(0.5, 1, @"54%", NO, 0, NO, nil, ps, 2.0, YES, NO, MGGaugeStylePill);
+    NSImage *ringImg = MGStatusCompositeImage(0.5, 1, @"54%", NO, 0, NO, nil, ps, 2.0, YES, NO, MGGaugeStyleRing);
+    CGFloat dw = ringImg.size.width - pillImg.size.width;
+    printf("  合成图宽度     圆环比胶囊宽 %.1fpt  %s\n", dw, dw > 4 ? "OK（数字位置自动后移）" : "✗");
+    if (!(dw > 4)) ok = NO;
+    return ok;
 }

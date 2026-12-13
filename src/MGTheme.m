@@ -179,3 +179,16 @@ NSGradient *MGGradient(NSColor *color, NSArray<NSColor *> *stops, int kind) {
     }
     return g;
 }
+
+#pragma mark - 渲染时钟
+
+static NSTimeInterval gMGNowOverride = 0;
+
+NSDate *MGNowDate(void) {
+    return gMGNowOverride > 0 ? [NSDate dateWithTimeIntervalSince1970:gMGNowOverride]
+                              : [NSDate date];
+}
+
+void MGSetNowOverride(NSTimeInterval ts) {
+    gMGNowOverride = (ts > 0) ? ts : 0;
+}

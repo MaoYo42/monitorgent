@@ -124,7 +124,7 @@ static NSString *MGAlertTimeText(NSTimeInterval at) {
         key = [[NSDateFormatter alloc] init]; key.dateFormat = @"yyyy-MM-dd";
     });
     NSDate *d = [NSDate dateWithTimeIntervalSinceReferenceDate:at];
-    NSString *todayKey = [key stringFromDate:[NSDate date]];
+    NSString *todayKey = [key stringFromDate:MGNowDate()];
     return [[key stringFromDate:d] isEqualToString:todayKey]
         ? [hm stringFromDate:d] : [md stringFromDate:d];
 }
@@ -575,7 +575,7 @@ static NSString *MGAlertTimeText(NSTimeInterval at) {
                 NSDateFormatter *df = [[NSDateFormatter alloc] init];
                 df.dateFormat = @"yyyy-MM-dd";
                 NSCalendar *cal = [NSCalendar currentCalendar];
-                NSDate *today = [cal startOfDayForDate:[NSDate date]];
+                NSDate *today = [cal startOfDayForDate:MGNowDate()];
                 NSDictionary<NSString *, NSNumber *> *days = self.historyAlertDays ?: @{};
                 for (NSInteger i = 0; i < 7; i++) {
                     NSDate *d = [cal dateByAddingUnit:NSCalendarUnitDay value:-i
@@ -680,9 +680,9 @@ static NSString *MGAlertTimeText(NSTimeInterval at) {
                 if (heatHover >= 0) {
                     NSDate *day = [[NSCalendar currentCalendar]
                                    dateByAddingUnit:NSCalendarUnitDay value:(heatHover - 6)
-                                   toDate:[NSDate date] options:0];
+                                   toDate:MGNowDate() options:0];
                     NSInteger wd = [[NSCalendar currentCalendar]
-                                    component:NSCalendarUnitWeekday fromDate:day ?: [NSDate date]];
+                                    component:NSCalendarUnitWeekday fromDate:day ?: MGNowDate()];
                     NSString *wdName = @[@"日", @"一", @"二", @"三", @"四", @"五", @"六"][(wd - 1) % 7];
                     double v = (heatHover < (int)temps.count) ? temps[heatHover].doubleValue : NAN;
                     // 这一行只有 96pt，日期用 MM-dd（yyyy-MM-dd 会顶到标题）
@@ -692,7 +692,7 @@ static NSString *MGAlertTimeText(NSTimeInterval at) {
                         shortDayFmt = [[NSDateFormatter alloc] init];
                         shortDayFmt.dateFormat = @"MM-dd";
                     });
-                    NSString *dayStr = [shortDayFmt stringFromDate:day ?: [NSDate date]];
+                    NSString *dayStr = [shortDayFmt stringFromDate:day ?: MGNowDate()];
                     headText = MGHas(v) ? [NSString stringWithFormat:@"%@ 周%@ · %.0f°C",
                                            dayStr, wdName, v]
                                         : [NSString stringWithFormat:@"%@ 周%@ · 无样本",
@@ -722,7 +722,7 @@ static NSString *MGAlertTimeText(NSTimeInterval at) {
                 cy += 15;
                 int thrDays = 0;
                 double thrTotal = 0;
-                NSDate *today = [NSDate date];
+                NSDate *today = MGNowDate();
                 NSCalendar *cal = [NSCalendar currentCalendar];
                 for (int i = 0; i < 7; i++) {
                     double v = (i < (int)temps.count) ? temps[i].doubleValue : NAN;
