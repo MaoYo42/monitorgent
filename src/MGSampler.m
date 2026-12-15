@@ -14,6 +14,7 @@
 #import <IOKit/ps/IOPowerSources.h>
 #import <IOKit/ps/IOPSKeys.h>
 #import <AppKit/AppKit.h>
+#import <mach/mach_time.h>
 #include <mach/mach.h>
 #include <mach/mach_host.h>
 #include <mach/processor_info.h>
@@ -1021,6 +1022,16 @@ static NSSet<NSString *> *MGHiddenVolumeNames(void) {
 
 #pragma mark 进程
 
+/// libproc 的 ri_user_time / ri_system_time 单位是 mach absolute time 的 tick，
+/// 不是纳秒。Apple Silicon 上 1 tick = 41.667 ns，直接当纳秒用会把占用率算小 24 倍。
+static double MGProcTicksToSeconds(uint64_t ticks) {
+    static mach_timebase_info_data_t tb;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ mach_timebase_info(&tb); });
+    double ns = (double)ticks * (double)tb.numer / (double)tb.denom;
+    return ns / 1e9;
+}
+
 - (NSArray<MGProcessInfo *> *)readTopProcesses {
     int capacity = proc_listallpids(NULL, 0);
     if (capacity <= 0) return @[];
@@ -1062,7 +1073,8 @@ static NSSet<NSString *> *MGHiddenVolumeNames(void) {
         double watts = -1;
         uint64_t ioTotal = 0;
         if (v6) {
-            uint64_t e = ri.ri_billed_energy;
+            // 纳焦耳。实测本机 ri_billed_energy 恒为 0，真正在跑的是 ri_energy_nj
+            uint64_t e = ri.ri_energy_nj ? ri.ri_energy_nj : ri.ri_billed_energy;
             energies[@(pid)] = @(e);
             ioTotal = ri.ri_diskio_bytesread + ri.ri_diskio_byteswritten;
             ios[@(pid)] = @(ioTotal);
@@ -1080,8 +1092,8 @@ static NSSet<NSString *> *MGHiddenVolumeNames(void) {
             if (prev) {
                 uint64_t pt = prev.unsignedLongLongValue;
                 if (totalTime >= pt) {
-                    pct = (double)(totalTime - pt) / 1e9 / dt * 100.0;
-                    if (pct < 0 || pct >= 1000) pct = 0;
+                    pct = MGProcTicksToSeconds(totalTime - pt) / dt * 100.0;
+                    if (pct < 0 || pct >= 10000) pct = 0;
                 }
             }
         }

@@ -51,7 +51,8 @@ double MGProcAnomalyScore(double watts, double baseline, double sustained,
 
     double score = 0;
 
-    if (baseline >= 0.10) {
+    // 有基线就按倍数判；基线只在极安静时才学，所以哪怕先验 0.08 W 也可靠
+    if (baseline >= 0.05) {
         double r = watts / baseline;
         if (r >= 8.0)      score += 55;
         else if (r >= 4.0) score += 40;
@@ -169,6 +170,14 @@ static NSSet<NSNumber *> *MGVisiblePIDs(void) {
     root[@"flagged"] = @(_flaggedToday);
     root[@"logged"] = @(_loggedToday);
     root[@"notified"] = @(_notifyToday);
+    // 便于事后排查：记下当前最高分那条的快照
+    if (_top) {
+        root[@"top"] = @{@"name": _top.name ?: @"",
+                         @"score": @(_top.score),
+                         @"sustained": @(_top.sustained),
+                         @"watts": @(_top.watts),
+                         @"bg": @(_top.background)};
+    }
 
     NSString *dir = [_path stringByDeletingLastPathComponent];
     [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES
@@ -220,16 +229,17 @@ static NSSet<NSNumber *> *MGVisiblePIDs(void) {
         double sus = _sustained[p.name] ? _sustained[p.name].doubleValue : 0;
         if (preScore >= 40) {
             sus += dt;
-            _sustained[p.name] = @(sus);
         } else {
-            sus = 0;
-            [_sustained removeObjectForKey:p.name];
+            // 掉下去的帧不清零，只按时间衰减：能耗是抖的，一次低谷不该把攒下的持续时长全归零
+            sus = MAX(0.0, sus - dt);
         }
+        if (sus > 0) _sustained[p.name] = @(sus);
+        else [_sustained removeObjectForKey:p.name];
 
         double score = MGProcAnomalyScore(watts, baseline, sus, bg, tempSlopeC, wl);
 
         // 基线只学「正常时」的样子：异常期间学习会把基线养胖，以后就判不出来了
-        if (watts <= baseline * 1.8 || score < 40) {
+        if (score < 25) {
             double learned = baseline * 0.8 + watts * 0.2;
             _baseline[p.name] = @(MAX(0.08, learned));
         }
