@@ -38,13 +38,14 @@ typedef struct {
     SMCVer vers;
     SMCPLimit pLimitData;
     SMCKeyInfoData keyInfo;
-    uint16_t padding;
     uint8_t result;
     uint8_t status;
     uint8_t data8;
     uint32_t data32;
     uint8_t bytes[32];
 } SMCParam;
+
+_Static_assert(sizeof(SMCParam) == 80, "SMCParam 必须是 80 字节");
 
 static io_connect_t gConn = 0;
 
