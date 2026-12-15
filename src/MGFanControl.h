@@ -65,6 +65,8 @@ typedef struct {
 - (void)setCurvePoint:(MGFanCurvePoint)pt atIndex:(NSInteger)index commit:(BOOL)commit;
 - (double)curvePercentForTemperature:(double)temp;
 - (void)applyPreset:(MGFanPreset)preset;
+/// 若当前曲线与某预设完全一致则返回对应枚举值，已手动修改则返回 -1
+- (NSInteger)matchedPresetIndex;
 + (NSString *)titleForPreset:(MGFanPreset)preset;
 
 /// 立即应用手动转速（用户松开滑块或点击快捷档时）

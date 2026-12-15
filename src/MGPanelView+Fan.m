@@ -199,14 +199,23 @@ static const double kFanMaxT = 100.0;
                                            plotBox.size.height - padT - padB);
 
             if (draw) {
-                // 4 套预设按钮
+                // 4 套预设按钮（选中态高亮，拖拽改曲线后自动取消高亮）
+                NSInteger activePreset = [fc matchedPresetIndex];
                 for (int i = 0; i < 4; i++) {
+                    BOOL active = (activePreset == i);
                     NSBezierPath *pp = [NSBezierPath bezierPathWithRoundedRect:_fanPresetRects[i] xRadius:6 yRadius:6];
-                    [MGTrackFill() setFill];
+                    [(active ? [MGAccentSystem() colorWithAlphaComponent:0.22] : MGTrackFill()) setFill];
                     [pp fill];
+                    if (active) {
+                        [[MGAccentSystem() colorWithAlphaComponent:0.75] setStroke];
+                        pp.lineWidth = 1.1;
+                        [pp stroke];
+                    }
                     MGDrawText([MGFanControl titleForPreset:(MGFanPreset)i],
                                NSMakeRect(_fanPresetRects[i].origin.x, _fanPresetRects[i].origin.y + 3, pW, 15),
-                               10, secondary, NSFontWeightMedium, NSTextAlignmentCenter, NO);
+                               10, active ? primary : secondary,
+                               active ? NSFontWeightSemibold : NSFontWeightMedium,
+                               NSTextAlignmentCenter, NO);
                 }
                 if (!isnan(liveTemp)) {
                     double tp = [fc curvePercentForTemperature:liveTemp];

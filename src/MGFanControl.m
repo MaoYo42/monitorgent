@@ -103,21 +103,37 @@ static NSString *const kMGFanCurvePref    = @"MGFanCurvePoints";
     [[NSUserDefaults standardUserDefaults] setObject:arr forKey:kMGFanCurvePref];
 }
 
+static const MGFanCurvePoint kMGFanPresets[MGFanPresetCount][kMGFanCurvePoints] = {
+    // 静音
+    { {45, 0}, {62, 20}, {76, 50}, {88, 85}, {95, 100} },
+    // 均衡
+    { {42, 0}, {56, 25}, {70, 55}, {82, 85}, {92, 100} },
+    // 游戏散热
+    { {40, 15}, {52, 40}, {65, 70}, {78, 95}, {86, 100} },
+    // 激进
+    { {38, 30}, {50, 60}, {62, 85}, {74, 100}, {84, 100} },
+};
+
 - (void)setDefaultPresetPoints:(MGFanPreset)preset {
-    static const MGFanCurvePoint presets[MGFanPresetCount][kMGFanCurvePoints] = {
-        // 静音
-        { {45, 0}, {62, 20}, {76, 50}, {88, 85}, {95, 100} },
-        // 均衡
-        { {42, 0}, {56, 25}, {70, 55}, {82, 85}, {92, 100} },
-        // 游戏散热
-        { {40, 15}, {52, 40}, {65, 70}, {78, 95}, {86, 100} },
-        // 激进
-        { {38, 30}, {50, 60}, {62, 85}, {74, 100}, {84, 100} },
-    };
     MGFanPreset p = (preset >= 0 && preset < MGFanPresetCount) ? preset : MGFanPresetBalanced;
     for (NSInteger i = 0; i < kMGFanCurvePoints; i++) {
-        _curve[i] = presets[p][i];
+        _curve[i] = kMGFanPresets[p][i];
     }
+}
+
+- (NSInteger)matchedPresetIndex {
+    for (NSInteger p = 0; p < MGFanPresetCount; p++) {
+        BOOL match = YES;
+        for (NSInteger i = 0; i < kMGFanCurvePoints; i++) {
+            if (fabs(_curve[i].temperature - kMGFanPresets[p][i].temperature) > 0.5 ||
+                fabs(_curve[i].percent - kMGFanPresets[p][i].percent) > 0.5) {
+                match = NO;
+                break;
+            }
+        }
+        if (match) return p;
+    }
+    return -1;
 }
 
 + (NSString *)titleForPreset:(MGFanPreset)preset {
