@@ -72,13 +72,13 @@ int main(int argc, const char *argv[]) {
                 // 四行：深/浅 × 常态/降频红点，一眼对照红点有没有糊住数字
                 NSImage *rows[4];
                 rows[0] = MGStatusCompositeImage(0.54, 2, pct, YES, 25.9, YES, temp,
-                                                 iconSize, scale, YES, NO, gaugeStyle);
+                                                 iconSize, scale, YES, 0, gaugeStyle);
                 rows[1] = MGStatusCompositeImage(0.54, 2, pct, YES, 25.9, YES, temp,
-                                                 iconSize, scale, YES, YES, gaugeStyle);
+                                                 iconSize, scale, YES, 1, gaugeStyle);
                 rows[2] = MGStatusCompositeImage(0.54, 2, pct, YES, 25.9, YES, temp,
-                                                 iconSize, scale, NO, NO, gaugeStyle);
+                                                 iconSize, scale, NO, 0, gaugeStyle);
                 rows[3] = MGStatusCompositeImage(0.54, 2, pct, YES, 25.9, YES, temp,
-                                                 iconSize, scale, NO, YES, gaugeStyle);
+                                                 iconSize, scale, NO, 1, gaugeStyle);
                 CGFloat W = 0;
                 for (int i = 0; i < 4; i++) W = MAX(W, rows[i].size.width);
                 W += 32;

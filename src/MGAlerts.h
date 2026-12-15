@@ -21,6 +21,7 @@ typedef NS_ENUM(NSInteger, MGAlertRule) {
     MGAlertRuleAdapter,
     MGAlertRulePublicIP,
     MGAlertRulePacketLoss,
+    MGAlertRuleRunaway,   // 后台异常程序（由 MGProcWatch 多信号打分后投递，不走 activeRule）
     MGAlertRuleCount
 };
 
@@ -48,6 +49,9 @@ NSString *MGAlertRuleTitle(MGAlertRule rule);
 
 /// 每个采样帧调用
 - (void)evaluateSnapshot:(MGSnapshot *)s;
+
+/// 外部判据投递（后台异常程序用）：跳过 activeRule 的阈值/保持逻辑，去重由调用方负责
+- (void)emitExternalRule:(MGAlertRule)rule detail:(NSString *)detail;
 
 /// 最近的告警（新→旧）
 - (NSArray<MGAlertEvent *> *)recentEvents;

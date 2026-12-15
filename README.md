@@ -8,7 +8,7 @@ macOS 菜单栏硬件监测：整机功率、SoC 分解、温度、内存压力�
 
 <p>
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
-  <img alt="version" src="https://img.shields.io/badge/version-0.16.0-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-0.17.0-blue">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-brightgreen">
 </p>
 
@@ -22,6 +22,7 @@ macOS 菜单栏硬件监测：整机功率、SoC 分解、温度、内存压力�
 - 压力标记两种画法，右键「菜单栏标记」切换：**胶囊液柱（默认）** 或 **空心圆环**（12 点起顺时针扫过的进度弧，圆心留空，0% 只剩淡轨道）
 - 右边跟温度，例如 `◯ 47% ｜ 🌡 29.7°C`；两种画法读数、间距、降频红点位置一致，只换标记本身
 - 数字用中性色，彩色只留给压力标记和温度计
+- 右上角小点：**红**=正在降频，**黄**=后台有异常进程（红点优先）
 
 **概览**
 - 整机功率曲线，标注适配器电压 / 电流；CPU 用户 / 系统双色波形
@@ -58,8 +59,18 @@ macOS 菜单栏硬件监测：整机功率、SoC 分解、温度、内存压力�
 - 近 7 天热力卡（每日最高温上色，压过的日子垫红条并给出本周累计）+ 电池长期卡（健康度 / 循环 / 30 天趋势）
 - 右键「历史与告警」可直接打开历史文件夹、把历史 CSV 复制到剪贴板
 - 降频判断：负载 > 45% 且 P 核频率低于峰值 88% 且温度 ≥ 88°C 才判定，带迟滞与当日累计
-- 阈值告警 8 条（CPU / 温度 / 内存压力 / 磁盘 / 电量 / 适配器功率 / 公网 IP / 丢包），按天留痕
+- 阈值告警 9 条（CPU / 温度 / 内存压力 / 磁盘 / 电量 / 适配器功率 / 公网 IP / 丢包 / 后台异常耗电），按天留痕
   记录常开、系统通知可在右键「历史与告警」里单独开
+
+**后台异常程序**
+- 目的：抓「莫名在后台跑、把机器烧热」的进程，而不是只看瞬时 CPU 排名
+- 每个进程读能耗（`rusage_info_v6.ri_billed_energy` 差分，瓦）、磁盘读写速率、有没有可见窗口
+- 多信号加权成 0–100 **异常分**：能耗超自身基线 2/4/8 倍 +25/+40/+55，不在前台且无可见窗口 +20，
+  持续 ≥60 秒 +15，同期整机温度 5 分钟涨 >3 °C +15，白名单进程 −20
+- 三级反应：≥50 菜单栏黄点；≥70 系统通知（同进程 1 小时 1 次、每天最多 5 条）；≥85 进「最近告警」
+- 历史页「后台异常」卡展示：进程名 · 能耗是自身基线的多少倍 · 已持续分钟，加一句人话理由
+- 能耗数用的是 `ri_billed_energy` 的计费口径，适合跟自己比、不适合当硬件瓦数看；判定也只用倍数，不用绝对值
+- 边界：root 与其他用户的进程读不到 rusage，**只覆盖当前用户自己的进程**；GPU 也无法按进程归因
 
 **其他**
 - 面板高度按屏幕可见区收敛，内容超高时面板内滚动，页签不会被挤出屏幕
@@ -102,7 +113,7 @@ macOS 菜单栏硬件监测：整机功率、SoC 分解、温度、内存压力�
 
 ## 下载
 
-到 [Releases](https://github.com/baikaylyn/monitorgent/releases/latest) 下 `MonitorGent-0.16.0.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
+到 [Releases](https://github.com/baikaylyn/monitorgent/releases/latest) 下 `MonitorGent-0.17.0.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
 
 ## 构建
 
@@ -116,7 +127,7 @@ macOS 菜单栏硬件监测：整机功率、SoC 分解、温度、内存压力�
 ./build/MonitorGent --export /tmp/mg.csv      # 导出历史库为长表 CSV（--export-json 出 JSON）
 ```
 
-当前版本 **0.16.0（build 34）**，Bundle ID `com.wilkins.monitorgent`。
+当前版本 **0.17.0（build 35）**，Bundle ID `com.wilkins.monitorgent`。
 
 > 签名：默认使用 ad-hoc（`codesign -s -`）。想固定签名身份让自启与授权在重建后保留，
 > `export MONSIGN_ID="你的证书名"` 后再构建。

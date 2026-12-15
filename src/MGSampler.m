@@ -108,6 +108,9 @@ typedef struct {
     NSArray<MGProcessInfo *> *_cachedCPUProcesses;
     NSArray<MGVolumeInfo *> *_cachedVolumes;
     NSMutableDictionary<NSNumber *, NSNumber *> *_prevProcTimes;
+    NSMutableDictionary<NSNumber *, NSNumber *> *_prevProcEnergy;   // 纳焦耳，算能耗速率用
+    NSMutableDictionary<NSNumber *, NSNumber *> *_prevProcIO;       // 读+写字节
+    NSArray<MGProcessInfo *> *_cachedEnergyProcesses;
     CFTimeInterval _prevProcSampleTime;
 
     MGFreqProbe *_freq;
@@ -356,6 +359,7 @@ typedef struct {
     }
     snap.topProcesses = _cachedProcesses ?: @[];
     snap.topCPUProcesses = _cachedCPUProcesses ?: @[];
+    snap.topEnergyProcesses = _cachedEnergyProcesses ?: @[];
     snap.busiestProcess = _busiest;
     return snap;
 }
@@ -1028,7 +1032,10 @@ static NSSet<NSString *> *MGHiddenVolumeNames(void) {
 
     NSMutableArray<MGProcessInfo *> *list = [NSMutableArray arrayWithCapacity:n];
     NSMutableArray<MGProcessInfo *> *cpuList = [NSMutableArray array];
+    NSMutableArray<MGProcessInfo *> *energyList = [NSMutableArray array];
     NSMutableDictionary<NSNumber *, NSNumber *> *times = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSNumber *, NSNumber *> *energies = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSNumber *, NSNumber *> *ios = [NSMutableDictionary dictionary];
 
     CFTimeInterval nowT = CACurrentMediaTime();
     double dt = (_prevProcTimes && _prevProcSampleTime > 0) ? nowT - _prevProcSampleTime : 0;
@@ -1037,14 +1044,36 @@ static NSSet<NSString *> *MGHiddenVolumeNames(void) {
         pid_t pid = pids[i];
         if (pid <= 0) continue;
 
-        struct rusage_info_v2 ri;
+        // V6 拿能耗与磁盘 IO；老系统退回 V2（那时只有 CPU 时间，能耗留 -1）
+        struct rusage_info_v6 ri;
         memset(&ri, 0, sizeof(ri));
-        if (proc_pid_rusage(pid, RUSAGE_INFO_V2, (rusage_info_t *)&ri) != 0) continue;
-        uint64_t footprint = ri.ri_phys_footprint;
+        BOOL v6 = (proc_pid_rusage(pid, RUSAGE_INFO_V6, (rusage_info_t *)&ri) == 0);
+        struct rusage_info_v2 ri2;
+        memset(&ri2, 0, sizeof(ri2));
+        if (!v6 && proc_pid_rusage(pid, RUSAGE_INFO_V2, (rusage_info_t *)&ri2) != 0) continue;
+        uint64_t footprint = v6 ? ri.ri_phys_footprint : ri2.ri_phys_footprint;
+        uint64_t resident = v6 ? ri.ri_resident_size : ri2.ri_resident_size;
+        uint64_t userT = v6 ? ri.ri_user_time : ri2.ri_user_time;
+        uint64_t sysT  = v6 ? ri.ri_system_time : ri2.ri_system_time;
 
         // 先算 CPU 占比：最高 CPU 的进程不一定是内存大户，不能只在内存前几名里挑
-        uint64_t totalTime = ri.ri_user_time + ri.ri_system_time;
+        uint64_t totalTime = userT + sysT;
         times[@(pid)] = @(totalTime);
+        double watts = -1;
+        uint64_t ioTotal = 0;
+        if (v6) {
+            uint64_t e = ri.ri_billed_energy;
+            energies[@(pid)] = @(e);
+            ioTotal = ri.ri_diskio_bytesread + ri.ri_diskio_byteswritten;
+            ios[@(pid)] = @(ioTotal);
+            // 能耗速率（瓦）：累计焦耳差 / 墙钟时间。root 进程拿不到（proc_pid_rusage 直接失败）
+            if (dt > 0.2) {
+                NSNumber *pe = _prevProcEnergy[@(pid)];
+                if (pe && e >= pe.unsignedLongLongValue) {
+                    watts = (double)(e - pe.unsignedLongLongValue) / 1e9 / dt;
+                }
+            }
+        }
         double pct = 0;
         if (dt > 0.2) {
             NSNumber *prev = _prevProcTimes[@(pid)];
@@ -1066,8 +1095,19 @@ static NSSet<NSString *> *MGHiddenVolumeNames(void) {
         info.pid = pid;
         info.name = name;
         info.footprint = footprint;
-        info.residentBytes = ri.ri_resident_size;
+        info.residentBytes = resident;
         info.cpuPercent = pct;
+        info.hasEnergy = (watts >= 0);
+        info.energyWatts = watts;
+        if (ioTotal && dt > 0.2) {
+            NSNumber *pi = _prevProcIO[@(pid)];
+            if (pi && ioTotal >= pi.unsignedLongLongValue) {
+                info.ioBytesPerSec = (double)(ioTotal - pi.unsignedLongLongValue) / dt;
+            }
+        }
+
+        // 能耗榜：真正在烧电的进程。GPU 负载也算在能耗里，比 CPU 榜更贴近「发热」
+        if (watts > 0.05) [energyList addObject:info];
 
         // CPU 榜不受 20 MB 内存门槛影响：iStat 那种轻量高占用进程不能被漏掉
         if (pct > 0.05) {
@@ -1094,7 +1134,17 @@ static NSSet<NSString *> *MGHiddenVolumeNames(void) {
     NSUInteger cpuKeep = MIN((NSUInteger)6, cpuList.count);
     _cachedCPUProcesses = [cpuList subarrayWithRange:NSMakeRange(0, cpuKeep)];
 
+    [energyList sortUsingComparator:^NSComparisonResult(MGProcessInfo *a, MGProcessInfo *b) {
+        if (a.energyWatts > b.energyWatts) return NSOrderedAscending;
+        if (a.energyWatts < b.energyWatts) return NSOrderedDescending;
+        return NSOrderedSame;
+    }];
+    NSUInteger energyKeep = MIN((NSUInteger)6, energyList.count);
+    _cachedEnergyProcesses = [energyList subarrayWithRange:NSMakeRange(0, energyKeep)];
+
     _prevProcTimes = times;
+    _prevProcEnergy = energies;
+    _prevProcIO = ios;
     _prevProcSampleTime = nowT;
 
     NSUInteger keep = MIN((NSUInteger)8, list.count);

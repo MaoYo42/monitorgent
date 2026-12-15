@@ -136,6 +136,9 @@ static inline BOOL MGHas(double v) { return !isnan(v); }
 @property (nonatomic) uint64_t footprint;      // 物理足迹（含框架共享映射，易虚高），字节
 @property (nonatomic) uint64_t residentBytes;  // 驻留内存 RSS，字节（真实在物理内存中的部分）
 @property (nonatomic) double cpuPercent;       // CPU 占用（可 >100，多核累加）
+@property (nonatomic) double energyWatts;        // 能耗速率（瓦）。同为「烧电」的直接计量，-1 = 拿不到
+@property (nonatomic) double ioBytesPerSec;      // 磁盘读+写 字节/秒
+@property (nonatomic) BOOL hasEnergy;            // 是否拿到能耗（root 进程拿不到，会退化成只看 CPU）
 @property (nonatomic, strong, nullable) NSImage *icon;
 @end
 
@@ -196,6 +199,9 @@ static inline BOOL MGHas(double v) { return !isnan(v); }
 
 /// 按 CPU 占用排序的进程（不受 20 MB 内存门槛影响）
 @property (nonatomic, copy) NSArray<MGProcessInfo *> *topCPUProcesses;
+
+/// 按能耗（瓦）排序的进程：谁在真正烧电。root 进程读不到能耗，不会出现在这里
+@property (nonatomic, copy) NSArray<MGProcessInfo *> *topEnergyProcesses;
 
 /// 挂载卷（系统盘 + 外置盘），每项含可用 / 总容量
 @property (nonatomic, copy) NSArray<MGVolumeInfo *> *volumes;

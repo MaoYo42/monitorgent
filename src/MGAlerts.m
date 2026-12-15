@@ -17,6 +17,7 @@ NSString *MGAlertRuleTitle(MGAlertRule rule) {
         case MGAlertRuleAdapter:    return @"适配器功率不足";
         case MGAlertRulePublicIP:   return @"公网 IP 变更";
         case MGAlertRulePacketLoss: return @"网络丢包";
+        case MGAlertRuleRunaway:    return @"后台异常耗电";
         default: return @"告警";
     }
 }
@@ -37,6 +38,7 @@ static const MGRuleSpec kSpecs[MGAlertRuleCount] = {
     [MGAlertRuleAdapter]    = {60,  1800, 0.5},    // W 差
     [MGAlertRulePublicIP]   = {0,   300,  0},
     [MGAlertRulePacketLoss] = {60,  900,  0.20},   // 丢包比例
+    [MGAlertRuleRunaway]    = {0,   0,    0},      // 由 MGProcWatch 判定并去重
 };
 
 @implementation MGAlertEvent
@@ -281,6 +283,16 @@ static NSString *MGBytesGB(uint64_t b) {
 
     _prevPublicIP = s.publicIP;
     _prevOnAC = s.power.onAC;
+}
+
+- (void)emitExternalRule:(MGAlertRule)rule detail:(NSString *)detail {
+    if (!_recordEnabled) return;
+    MGAlertEvent *e = [[MGAlertEvent alloc] init];
+    e.rule = rule;
+    e.at = [NSDate timeIntervalSinceReferenceDate];
+    e.title = MGAlertRuleTitle(rule);
+    e.detail = detail ?: @"";
+    [self emit:e];
 }
 
 - (void)emit:(MGAlertEvent *)e {

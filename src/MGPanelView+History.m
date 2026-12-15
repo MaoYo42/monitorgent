@@ -332,6 +332,66 @@ static NSString *MGAlertTimeText(NSTimeInterval at) {
         y = cardTop + cardH + kMGGap;
     }
 
+    // ---------- 后台异常 ----------
+    {
+        NSDictionary<NSString *, id> *pw = self.procWatchSummary ?: @{};
+        BOOL hit = [pw[@"count"] integerValue] == 1;
+        const CGFloat headH = 15, lineH = 15, subH = 12;
+        CGFloat cardH = kMGCardPad + headH + lineH + subH + kMGCardPad;
+        CGFloat cardTop = y;
+
+        if (draw) {
+            MGDrawCard(NSMakeRect(x0, cardTop, cw, cardH));
+            CGFloat cy = cardTop + kMGCardPad;
+
+            MGDrawText(@"后台异常", NSMakeRect(x0 + kMGCardPad, cy, 120, 14), 10.5, secondary,
+                       NSFontWeightMedium, NSTextAlignmentLeft, NO);
+
+            // 右侧：今日次数 / 分数
+            NSString *right = nil;
+            NSColor *rc = tertiary;
+            if (hit) {
+                right = [NSString stringWithFormat:@"异常分 %.0f", [pw[@"score"] doubleValue]];
+                rc = [pw[@"score"] doubleValue] >= 70 ? MGAccentDanger() : MGAccentWarm();
+            } else {
+                right = [NSString stringWithFormat:@"今日 %ld 次",
+                         (long)[pw[@"today"] integerValue]];
+            }
+            MGDrawText(right, NSMakeRect(x0 + cw - kMGCardPad - 160, cy, 160, 14), 9, rc,
+                       NSFontWeightMedium, NSTextAlignmentRight, NO);
+
+            cy += headH;
+
+            if (hit) {
+                NSString *nm = pw[@"name"] ?: @"—";
+                double ratio = [pw[@"ratio"] doubleValue];
+                double mins = [pw[@"mins"] doubleValue];
+                NSString *l1 = ratio >= 1.0
+                    ? [NSString stringWithFormat:@"%@ · 能耗 %.1f× 自身基线 · 已持续 %.0f 分钟",
+                       nm, ratio, MAX(0.0, mins)]
+                    : [NSString stringWithFormat:@"%@ · 已持续 %.0f 分钟", nm, MAX(0.0, mins)];
+                NSColor *l1c = [pw[@"score"] doubleValue] >= 70 ? MGAccentDanger() : secondary;
+                MGDrawText(l1, NSMakeRect(x0 + kMGCardPad, cy, innerW, 14), 9.5, l1c,
+                           NSFontWeightMedium, NSTextAlignmentLeft, NO);
+                cy += lineH;
+
+                NSString *why = pw[@"reason"] ?: @"";
+                MGDrawText(why, NSMakeRect(x0 + kMGCardPad, cy, innerW, 12), 8.5, tertiary,
+                           NSFontWeightRegular, NSTextAlignmentLeft, NO);
+            } else {
+                MGDrawText(@"后台没有可疑进程：没有谁在你看不见的地方持续烧电",
+                           NSMakeRect(x0 + kMGCardPad, cy, innerW, 14), 9.5, tertiary,
+                           NSFontWeightRegular, NSTextAlignmentLeft, NO);
+                cy += lineH;
+                MGDrawText(@"判据：能耗超自身基线 × 持续时长 × 是否在前台 × 整机升温",
+                           NSMakeRect(x0 + kMGCardPad, cy, innerW, 12), 8.5, tertiary,
+                           NSFontWeightRegular, NSTextAlignmentLeft, NO);
+            }
+        }
+
+        y = cardTop + cardH + kMGGap;
+    }
+
     // ---------- 降频判断 ----------
     {
         NSString *key = @"hist.throttle";

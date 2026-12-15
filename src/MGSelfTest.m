@@ -11,6 +11,7 @@
 #import "MGStatusIcon.h"
 #import "MGTheme.h"
 #import "MGSpikeFilter.h"
+#import "MGProcWatch.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -33,6 +34,11 @@ int MGMainSelfTest(void) {
 
         [sampler sampleOnce];
         [NSThread sleepForTimeInterval:1.05];
+        [sampler sampleOnce];
+        // 再走两轮：进程能耗/IO 是差分算的，要两轮全量扫描才有值
+        [NSThread sleepForTimeInterval:0.55];
+        [sampler sampleOnce];
+        [NSThread sleepForTimeInterval:0.55];
         MGSnapshot *s = [sampler sampleOnce];
 
         printf("\n[功率]\n");
@@ -158,10 +164,23 @@ int MGMainSelfTest(void) {
                    p.residentBytes / 1048576.0, p.footprint / 1048576.0, p.cpuPercent);
         }
 
+        printf("\n[进程能耗 Top 5（瓦）]\n");
+        if (!s.topEnergyProcesses.count) {
+            printf("  还没有能耗样本（需要至少两轮全量扫描，且该进程对本用户可见）\n");
+        }
+        NSUInteger eShown = MIN((NSUInteger)5, s.topEnergyProcesses.count);
+        for (NSUInteger i = 0; i < eShown; i++) {
+            MGProcessInfo *p = s.topEnergyProcesses[i];
+            printf("  %-30s 能耗%7.2f W   CPU%6.1f%%   盘读写%8.1f KB/s\n",
+                   p.name.UTF8String, p.energyWatts, p.cpuPercent, p.ioBytesPerSec / 1024.0);
+        }
+
         BOOL iconOK = MGStatusIconRunSelfTest();
+        printf("\n");
+        BOOL procOK = [MGProcWatch runSelfTest];
 
         printf("\n");
-        return iconOK ? 0 : 1;
+        return (iconOK && procOK) ? 0 : 1;
     }
 }
 
@@ -423,6 +442,25 @@ static int MGRenderPanelCommon(MGSnapshot *snap,
             panel.historyPreviousSeries = MGFixturePreviousSeries();
             [panel setCompareEnabledForFixture:YES];
         }
+        // 离屏核对「后台异常」命中态：MG_RENDER_PROCWATCH=WorkGent,82,3.4,120
+        const char *pwEnv = getenv("MG_RENDER_PROCWATCH");
+        if (!pwEnv) {
+            panel.procWatchSummary = @{@"count": @0, @"today": @0, @"logged": @0};
+        } else {
+            NSArray *f = [[NSString stringWithUTF8String:pwEnv] componentsSeparatedByString:@","];
+            panel.procWatchSummary = @{
+                @"count": @1,
+                @"name": f.count > 0 ? f[0] : @"WorkGent",
+                @"score": @(f.count > 1 ? [f[1] doubleValue] : 82),
+                @"watts": @(f.count > 2 ? [f[2] doubleValue] : 3.4),
+                @"mins": @(f.count > 3 ? [f[3] doubleValue] : 4),
+                @"bg": @YES,
+                @"ratio": @(f.count > 5 ? [f[5] doubleValue] : 6.8),
+                @"today": @(f.count > 4 ? [f[4] integerValue] : 2),
+                @"reason": @"能耗是自身基线 6.8 倍 · 不在前台、无可见窗口 · 已持续 4 分钟",
+            };
+        }
+
         const char *maxH = getenv("MG_MAX_HEIGHT");   // 验证高度收敛：MG_MAX_HEIGHT=900
         if (maxH && atof(maxH) > 0) panel.maxHeight = atof(maxH);
 

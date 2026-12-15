@@ -60,6 +60,10 @@ typedef NS_ENUM(NSInteger, MGPage) {
 /// 「历史」页：今日小结原始数值（tempMax/powerMax/powerAvg/batteryFirst/batteryLast/sampleWindows）
 @property (nonatomic, copy) NSDictionary<NSString *, NSNumber *> *historyTodaySummary;
 
+/// 「历史」页：后台异常程序摘要
+/// count（0/1）/ name / score / watts / cpu / mins / bg / reason / today / logged
+@property (nonatomic, copy) NSDictionary<NSString *, id> *procWatchSummary;
+
 /// 「历史」页长期档案：tempMax(7 天每日最高温) / health(30 天电池健康度) / cycle / rawMax
 @property (nonatomic, copy) NSDictionary<NSString *, id> *historyDailyBoard;
 

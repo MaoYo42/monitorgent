@@ -6,6 +6,7 @@
 #import "MGAppDelegate.h"
 #import "MGPanelView.h"
 #import "MGStatusIcon.h"
+#import "MGProcWatch.h"
 #import <ServiceManagement/ServiceManagement.h>
 #include <unistd.h>
 #include <math.h>
@@ -83,6 +84,10 @@ static NSUInteger MGHistoryCapacity(NSTimeInterval interval) {
     NSTimeInterval _dailyBoardFetchedAt;   // 长期档案 5 分钟刷一次就够
     MGThrottleState *_lastThrottle;      // 每帧缓一份，菜单栏红标与面板共用，别各取一次
 
+    // 后台异常程序检测
+    MGProcWatch *_procWatch;
+    NSMutableArray<NSArray<NSNumber *> *> *_tempTrail;   // (t, °C) 近 5 分钟，算整机升温
+
     MGStatusMode _mode;
     MGStatusExtra _extra;
     NSTimeInterval _interval;
@@ -155,6 +160,8 @@ static NSUInteger MGHistoryCapacity(NSTimeInterval interval) {
 
     __weak typeof(self) weakSelfInit = self;
     _alerts = [[MGAlerts alloc] init];
+    _procWatch = [[MGProcWatch alloc] init];
+    _tempTrail = [NSMutableArray array];
     _alerts.onEvent = ^(MGAlertEvent *event) {
         __strong typeof(weakSelfInit) self = weakSelfInit;
         if (!self) return;
@@ -422,6 +429,14 @@ static const CGFloat kMGStatusIconSize = 16;
 
 #pragma mark - 采样回调
 
+/// 角点优先级：降频红点 > 后台异常黄点
+- (int)statusBadge {
+    if (_lastThrottle.throttled) return 1;
+    MGProcAnomaly *a = _procWatch.top;
+    if (a && a.score >= 50) return 2;
+    return 0;
+}
+
 - (void)samplerDidUpdate:(MGSnapshot *)snapshot {
     _lastSnapshot = snapshot;
 
@@ -430,6 +445,35 @@ static const CGFloat kMGStatusIconSize = 16;
     [_throttle observeSnapshot:snapshot];
     _lastThrottle = [_throttle state];
     [_alerts evaluateSnapshot:snapshot];
+
+    // 后台异常程序检测：能耗榜 + 「近 5 分钟整机温度变化」一起喂进去打分
+    {
+        double cpuT = fmax(snapshot.temps.cpuP, snapshot.temps.cpuE);
+        if (!isnan(cpuT)) {
+            [_tempTrail addObject:@[@(snapshot.timestamp), @(cpuT)]];
+            while (_tempTrail.count > 400) [_tempTrail removeObjectAtIndex:0];
+        }
+        double slope = NAN;
+        if (_tempTrail.count > 2) {
+            NSArray *last = _tempTrail.lastObject;
+            for (NSArray *kv in _tempTrail) {
+                if ([last[0] doubleValue] - [kv[0] doubleValue] <= 300.0) {
+                    slope = [last[1] doubleValue] - [kv[1] doubleValue];
+                    break;
+                }
+            }
+        }
+        [_procWatch ingest:snapshot.topEnergyProcesses
+                    atTime:snapshot.timestamp
+                 tempSlope:slope];
+
+        if ([_procWatch shouldNotifyTop]) {
+            MGProcAnomaly *a = _procWatch.top;
+            [_alerts emitExternalRule:MGAlertRuleRunaway
+                               detail:[NSString stringWithFormat:@"%@ · %@",
+                                       a.name, a.reason]];
+        }
+    }
 
     // 趋势数据：缺值不补点，避免曲线被拉平
     if (!isnan(snapshot.power.wallW)) {
@@ -464,6 +508,7 @@ static const CGFloat kMGStatusIconSize = 16;
     [self updateStatusTitle:snapshot];
 
     _panelView.snapshot = snapshot;
+    _panelView.procWatchSummary = _procWatch.summary;
     _panelView.powerHistory = _powerHistory;
     _panelView.tempHistory = _tempHistory;
     _panelView.memoryHistory = _memoryHistory;
@@ -541,6 +586,7 @@ static const CGFloat kMGStatusIconSize = 16;
     }
     _panelView.historyPreviousSeries = prev ?: @{};
     _panelView.historyTodaySummary = [_history cachedTodaySummary] ?: @{};
+    _panelView.procWatchSummary = _procWatch.summary;
     _panelView.historyStorageText = [_history storageSummaryText];
 }
 
@@ -643,7 +689,7 @@ static const CGFloat kMGStatusIconSize = 16;
     NSImage *img = MGStatusCompositeImage(ringFrac, level, ringText,
                                           showThermo, extraTemp, batteryTemp, tempText,
                                           kMGStatusIconSize, scale, menuDark,
-                                          _lastThrottle.throttled, _iconStyle);
+                                          [self statusBadge], _iconStyle);
     NSMutableArray *desc = [NSMutableArray array];
     [desc addObject:[NSString stringWithFormat:@"内存压力 %@",
                      level >= 4 ? @"危急" : (level >= 2 ? @"偏紧" : @"正常")]];

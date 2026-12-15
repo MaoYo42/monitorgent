@@ -351,7 +351,7 @@ static void MGStatusDrawText(NSString *s, CGFloat x, CGFloat h, CGFloat w,
 NSImage *MGStatusCompositeImage(double ringFrac, int pressureLevel, NSString *ringText,
                                 BOOL showThermometer, double tempC, BOOL batteryTemp,
                                 NSString *tempText, CGFloat ringSize, CGFloat scale, BOOL dark,
-                                BOOL alert, MGGaugeStyle gaugeStyle) {
+                                int badge, MGGaugeStyle gaugeStyle) {
     // 菜单栏排布：压力胶囊 压力数 ｜ 温度计 温度数
     // 文字也画进位图里，是为了能精确控制"图标-数字-分隔线"的节奏；
     // NSStatusItem 只有一个 image + 一个 attributedTitle，做不到图标夹在文字中间。
@@ -414,8 +414,9 @@ NSImage *MGStatusCompositeImage(double ringFrac, int pressureLevel, NSString *ri
                         MGPressureRingColor(pressureLevel), dark);
     }
 
-    // 降频红点：贴在胶囊右上角外侧，不改变整体宽度预算（menu bar 已经很挤）
-    if (alert) {
+    // 角点：贴在标记右上角外侧，不改变整体宽度预算（menu bar 已经很挤）
+    // 红=降频（更急），黄=后台有异常进程
+    if (badge > 0) {
         CGFloat d = MAX(2.6, ringSize * 0.20);
         NSRect dotRect = NSMakeRect(ringX + iconW - d * 0.35, ringSize - d * 0.75, d, d);
         NSBezierPath *dot = [NSBezierPath bezierPathWithOvalInRect:dotRect];
@@ -425,7 +426,11 @@ NSImage *MGStatusCompositeImage(double ringFrac, int pressureLevel, NSString *ri
         NSBezierPath *haloPath = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(dotRect, -1.2, -1.2)];
         [halo setFill];
         [haloPath fill];
-        [[NSColor colorWithSRGBRed:0.95 green:0.30 blue:0.30 alpha:1.0] setFill];
+        if (badge >= 2) {
+            [[NSColor colorWithSRGBRed:0.99 green:0.74 blue:0.18 alpha:1.0] setFill];
+        } else {
+            [[NSColor colorWithSRGBRed:0.95 green:0.30 blue:0.30 alpha:1.0] setFill];
+        }
         [dot fill];
     }
 
