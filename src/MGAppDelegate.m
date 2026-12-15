@@ -561,8 +561,23 @@ static const CGFloat kMGStatusIconSize = 16;
     _panelView.alertEvents = [_alerts recentEvents];
     _panelView.historyAlertDays = [_alerts dailyCountMap];
 
-    double fanTemp = !isnan(snapshot.temps.cpuP) ? snapshot.temps.cpuP : snapshot.temps.cpuE;
-    [[MGFanControl shared] tickWithSOCTemp:fanTemp
+    // 温控基准采用各传感器组平均值（与「概览」页口径一致），取 CPU-P / CPU-E / GPU 均温中的较高者，
+    // 避免单核瞬时睿频峰值导致温度乱跳；单点最高温仅作为极端高温安全兜底传入。
+    double pAvg = snapshot.tempStats.group[0].count > 0 ? snapshot.tempStats.group[0].avg : snapshot.temps.cpuP;
+    double eAvg = snapshot.tempStats.group[1].count > 0 ? snapshot.tempStats.group[1].avg : snapshot.temps.cpuE;
+    double gAvg = snapshot.tempStats.group[2].count > 0 ? snapshot.tempStats.group[2].avg : snapshot.temps.gpu;
+    double fanAvgTemp = NAN;
+    if (!isnan(pAvg)) fanAvgTemp = pAvg;
+    if (!isnan(eAvg)) fanAvgTemp = isnan(fanAvgTemp) ? eAvg : fmax(fanAvgTemp, eAvg);
+    if (!isnan(gAvg)) fanAvgTemp = isnan(fanAvgTemp) ? gAvg : fmax(fanAvgTemp, gAvg);
+
+    double fanPeakTemp = NAN;
+    if (!isnan(snapshot.temps.cpuP)) fanPeakTemp = snapshot.temps.cpuP;
+    if (!isnan(snapshot.temps.cpuE)) fanPeakTemp = isnan(fanPeakTemp) ? snapshot.temps.cpuE : fmax(fanPeakTemp, snapshot.temps.cpuE);
+    if (!isnan(snapshot.temps.gpu))  fanPeakTemp = isnan(fanPeakTemp) ? snapshot.temps.gpu  : fmax(fanPeakTemp, snapshot.temps.gpu);
+
+    [[MGFanControl shared] tickWithSOCTemp:fanAvgTemp
+                                  peakTemp:fanPeakTemp
                               panelVisible:(_popover.isShown && _panelView.page == MGPageFan)];
 
     if (_popover.isShown) {

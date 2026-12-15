@@ -42,6 +42,15 @@ static NSString *const kMGFanCurvePref    = @"MGFanCurvePoints";
 
     NSTimeInterval _lastTickAt;
     NSTimeInterval _lastHelperProbeAt;
+    NSTimeInterval _lastTempSampleAt;
+    NSTimeInterval _coolDownSince;
+    BOOL _hasSmoothedTemp;
+    double _smoothedTemp;
+    double _controlTemp;
+    NSInteger _highPeakStreak;
+
+    // 仅在 _ioQueue 访问
+    NSTimeInterval _lastRampAt;
     double _lastWrittenRPM;
     BOOL _hasWrittenRPM;
     BOOL _helperConnectedCached;
@@ -65,6 +74,9 @@ static NSString *const kMGFanCurvePref    = @"MGFanCurvePoints";
         _state.minRPM = 1000;
         _state.maxRPM = 4900;
         _state.socTemp = NAN;
+        _state.controlTemp = NAN;
+        _smoothedTemp = NAN;
+        _controlTemp = NAN;
 
         NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
         NSInteger savedMode = [ud integerForKey:kMGFanModePref];
@@ -160,7 +172,10 @@ static const MGFanCurvePoint kMGFanPresets[MGFanPresetCount][kMGFanCurvePoints] 
     if (commit) {
         [self saveCurveToDefaults];
         if (_mode == MGFanModeCurve) {
-            _hasWrittenRPM = NO;
+            if (_hasSmoothedTemp) {
+                _controlTemp = _smoothedTemp;
+                _coolDownSince = 0;
+            }
             [self applyControlAsync];
         }
     }
@@ -170,7 +185,10 @@ static const MGFanCurvePoint kMGFanPresets[MGFanPresetCount][kMGFanCurvePoints] 
     [self setDefaultPresetPoints:preset];
     [self saveCurveToDefaults];
     if (_mode == MGFanModeCurve) {
-        _hasWrittenRPM = NO;
+        if (_hasSmoothedTemp) {
+            _controlTemp = _smoothedTemp;
+            _coolDownSince = 0;
+        }
         [self applyControlAsync];
     }
     if (self.onStateUpdated) self.onStateUpdated();
@@ -196,7 +214,10 @@ static const MGFanCurvePoint kMGFanPresets[MGFanPresetCount][kMGFanCurvePoints] 
     if (_mode == mode) return;
     _mode = mode;
     [[NSUserDefaults standardUserDefaults] setInteger:mode forKey:kMGFanModePref];
-    _hasWrittenRPM = NO;
+    if (mode == MGFanModeCurve && _hasSmoothedTemp) {
+        _controlTemp = _smoothedTemp;
+        _coolDownSince = 0;
+    }
     [self applyControlAsync];
 }
 
@@ -204,7 +225,6 @@ static const MGFanCurvePoint kMGFanPresets[MGFanPresetCount][kMGFanCurvePoints] 
     _manualPercent = fmax(0.0, fmin(100.0, round(percent)));
     [[NSUserDefaults standardUserDefaults] setDouble:_manualPercent forKey:kMGFanManualPref];
     if (_mode == MGFanModeManual) {
-        _hasWrittenRPM = NO;
         [self applyControlAsync];
     }
 }
@@ -276,7 +296,7 @@ static const MGFanCurvePoint kMGFanPresets[MGFanPresetCount][kMGFanCurvePoints] 
 
 #pragma mark - SMC 采样与控制主循环
 
-- (MGFanState *)readFanHardwareWithTemp:(double)socTemp {
+- (MGFanState *)readFanHardwareWithTemp:(double)socTemp controlTemp:(double)controlTemp {
     if (!MGSMCIsOpen()) MGSMCOpen();
 
     if (!_boundsCached) {
@@ -302,6 +322,7 @@ static const MGFanCurvePoint kMGFanPresets[MGFanPresetCount][kMGFanCurvePoints] 
     st.minRPM = _cachedMinRPM;
     st.maxRPM = _cachedMaxRPM;
     st.socTemp = socTemp;
+    st.controlTemp = controlTemp;
 
     if (_cachedFanCount > 0) {
         double ac = 0, tg = 0, md = 0;
@@ -313,8 +334,75 @@ static const MGFanCurvePoint kMGFanPresets[MGFanPresetCount][kMGFanCurvePoints] 
     return st;
 }
 
-- (void)tickWithSOCTemp:(double)socTemp panelVisible:(BOOL)panelVisible {
+/// 仅在 _ioQueue 上调用：按时间斜率限制转速步进，避免风扇骤升骤降
+- (double)rampedRPMToward:(double)desiredRPM
+                    state:(MGFanState *)st
+              controlTemp:(double)controlTemp
+                      now:(NSTimeInterval)now {
+    double baseRPM = (_hasWrittenRPM && st.hardwareMode == 1)
+        ? _lastWrittenRPM
+        : (st.currentRPM > 0 ? st.currentRPM : desiredRPM);
+    double rampDt = (_lastRampAt > 0) ? fmax(0.5, fmin(2.5, now - _lastRampAt)) : 1.5;
+
+    // 常规加速 +140 RPM/s（>=80°C 高负载加快到 +280 RPM/s），减速更轻柔 -85 RPM/s
+    double maxUpStep   = (controlTemp >= 80.0 ? 280.0 : 140.0) * rampDt;
+    double maxDownStep = 85.0 * rampDt;
+
+    double diff = desiredRPM - baseRPM;
+    double cmdRPM = desiredRPM;
+    if (diff > maxUpStep) {
+        cmdRPM = baseRPM + maxUpStep;
+    } else if (diff < -maxDownStep) {
+        cmdRPM = baseRPM - maxDownStep;
+    }
+    return fmax(st.minRPM, fmin(st.maxRPM, round(cmdRPM)));
+}
+
+- (void)tickWithSOCTemp:(double)socTemp peakTemp:(double)peakTemp panelVisible:(BOOL)panelVisible {
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+
+    // 每帧都在主线程更新热惯性 EMA 与降温滞回（极低开销），保证平滑与面板开关状态无关
+    if (!isnan(socTemp) && isfinite(socTemp)) {
+        if (!_hasSmoothedTemp) {
+            _smoothedTemp = socTemp;
+            _controlTemp = socTemp;
+            _hasSmoothedTemp = YES;
+            _coolDownSince = 0;
+        } else {
+            double dt = (_lastTempSampleAt > 0) ? fmax(0.2, fmin(10.0, now - _lastTempSampleAt)) : 1.0;
+            // 单帧跳变限幅，过滤瞬时传感器毛刺
+            double rawDelta = socTemp - _smoothedTemp;
+            double clampedDelta = fmax(-6.0, fmin(8.0, rawDelta));
+            double targetT = _smoothedTemp + clampedDelta;
+            // 非对称一阶低通（EMA）：升温时间常数 6s，降温时间常数 14s
+            double tau = (targetT >= _smoothedTemp) ? 6.0 : 14.0;
+            double alpha = 1.0 - exp(-dt / tau);
+            _smoothedTemp += alpha * (targetT - _smoothedTemp);
+
+            // 非对称降温滞回：升温紧跟平滑温度；降温需持续低 >= 1.5°C 满 4 秒后缓慢跟降
+            if (_smoothedTemp >= _controlTemp) {
+                _controlTemp = _smoothedTemp;
+                _coolDownSince = 0;
+            } else if ((_controlTemp - _smoothedTemp) >= 1.5) {
+                if (_coolDownSince <= 0) {
+                    _coolDownSince = now;
+                } else if ((now - _coolDownSince) >= 4.0) {
+                    double stepAlpha = 1.0 - exp(-dt / 8.0);
+                    _controlTemp += stepAlpha * (_smoothedTemp - _controlTemp);
+                }
+            } else {
+                _coolDownSince = 0;
+            }
+        }
+        _lastTempSampleAt = now;
+    }
+
+    if (!isnan(peakTemp) && isfinite(peakTemp) && peakTemp >= 98.0) {
+        _highPeakStreak++;
+    } else {
+        _highPeakStreak = 0;
+    }
+
     // 节流：面板未打开且处于自动模式时 5s 采一次；曲线模式 2.5s；面板可见 1.5s
     NSTimeInterval minGap = panelVisible ? 1.5 : ((_mode == MGFanModeCurve) ? 2.5 : 5.0);
     if (_lastTickAt > 0 && (now - _lastTickAt) < minGap) {
@@ -324,11 +412,17 @@ static const MGFanCurvePoint kMGFanPresets[MGFanPresetCount][kMGFanCurvePoints] 
 
     MGFanMode curMode = _mode;
     double curManualPct = _manualPercent;
+    double displayTemp = _hasSmoothedTemp ? _smoothedTemp : socTemp;
+    double effTemp = _hasSmoothedTemp ? _controlTemp : socTemp;
+    double curvePct = !isnan(effTemp) ? [self curvePercentForTemperature:effTemp] : 0.0;
+    BOOL isEmergency = (curMode != MGFanModeAuto) &&
+                       ((!isnan(effTemp) && effTemp >= 95.0) || _highPeakStreak >= 2);
+
     BOOL shouldProbe = panelVisible || (curMode != MGFanModeAuto) || (now - _lastHelperProbeAt > 25.0);
     if (shouldProbe) _lastHelperProbeAt = now;
 
     dispatch_async(_ioQueue, ^{
-        MGFanState *st = [self readFanHardwareWithTemp:socTemp];
+        MGFanState *st = [self readFanHardwareWithTemp:displayTemp controlTemp:effTemp];
         NSString *errMsg = nil;
         BOOL helperOK = self->_helperConnectedCached;
 
@@ -339,9 +433,10 @@ static const MGFanCurvePoint kMGFanPresets[MGFanPresetCount][kMGFanCurvePoints] 
         st.helperConnected = helperOK;
 
         if (helperOK && st.fanCount > 0) {
-            if (!isnan(socTemp) && socTemp >= 95.0 && curMode != MGFanModeAuto) {
+            if (isEmergency) {
                 [self sendHelperJSON:@{@"action": @"setAuto"} errorOut:nil];
                 self->_hasWrittenRPM = NO;
+                self->_lastRampAt = 0;
                 st.emergencyOverride = YES;
                 st.statusMessage = @"SoC 温度 ≥ 95°C，已交还系统满速保护";
             } else if (curMode == MGFanModeManual) {
@@ -350,17 +445,23 @@ static const MGFanCurvePoint kMGFanPresets[MGFanPresetCount][kMGFanCurvePoints] 
                     if ([self sendHelperJSON:@{@"action": @"setTargetRPM", @"targetRPM": @(target)} errorOut:&errMsg]) {
                         self->_lastWrittenRPM = target;
                         self->_hasWrittenRPM = YES;
+                        self->_lastRampAt = now;
                     } else {
                         st.statusMessage = errMsg;
                     }
                 }
-            } else if (curMode == MGFanModeCurve && !isnan(socTemp)) {
-                double pct = [self curvePercentForTemperature:socTemp];
-                double target = [st rpmForPercent:pct];
-                if (!self->_hasWrittenRPM || fabs(self->_lastWrittenRPM - target) >= 100.0 || st.hardwareMode != 1) {
-                    if ([self sendHelperJSON:@{@"action": @"setTargetRPM", @"targetRPM": @(target)} errorOut:&errMsg]) {
-                        self->_lastWrittenRPM = target;
+            } else if (curMode == MGFanModeCurve && !isnan(effTemp)) {
+                double desiredRPM = [st rpmForPercent:curvePct];
+                double cmdRPM = [self rampedRPMToward:desiredRPM state:st controlTemp:effTemp now:now];
+                BOOL reachedGoal = fabs(cmdRPM - desiredRPM) < 1.0 &&
+                                   (!self->_hasWrittenRPM || fabs(desiredRPM - self->_lastWrittenRPM) >= 40.0);
+                BOOL shouldWrite = !self->_hasWrittenRPM || st.hardwareMode != 1 ||
+                                   fabs(cmdRPM - self->_lastWrittenRPM) >= 50.0 || reachedGoal;
+                if (shouldWrite) {
+                    if ([self sendHelperJSON:@{@"action": @"setTargetRPM", @"targetRPM": @(cmdRPM)} errorOut:&errMsg]) {
+                        self->_lastWrittenRPM = cmdRPM;
                         self->_hasWrittenRPM = YES;
+                        self->_lastRampAt = now;
                     } else {
                         st.statusMessage = errMsg;
                     }
@@ -378,27 +479,42 @@ static const MGFanCurvePoint kMGFanPresets[MGFanPresetCount][kMGFanCurvePoints] 
 - (void)applyControlAsync {
     MGFanMode curMode = _mode;
     double curManualPct = _manualPercent;
-    double curTemp = _state.socTemp;
+    double displayTemp = _hasSmoothedTemp ? _smoothedTemp : _state.socTemp;
+    double effTemp = _hasSmoothedTemp ? _controlTemp : _state.controlTemp;
+    double tForCurve = isnan(effTemp) ? 50.0 : effTemp;
+    double curvePct = [self curvePercentForTemperature:tForCurve];
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
 
     dispatch_async(_ioQueue, ^{
-        MGFanState *st = [self readFanHardwareWithTemp:curTemp];
+        MGFanState *st = [self readFanHardwareWithTemp:displayTemp controlTemp:effTemp];
         NSString *errMsg = nil;
         BOOL ok = NO;
         if (curMode == MGFanModeAuto) {
             ok = [self sendHelperJSON:@{@"action": @"setAuto"} errorOut:&errMsg];
             self->_hasWrittenRPM = NO;
+            self->_lastRampAt = 0;
         } else if (curMode == MGFanModeManual) {
             double target = [st rpmForPercent:curManualPct];
             ok = [self sendHelperJSON:@{@"action": @"setTargetRPM", @"targetRPM": @(target)} errorOut:&errMsg];
-            if (ok) { self->_lastWrittenRPM = target; self->_hasWrittenRPM = YES; }
+            if (ok) {
+                self->_lastWrittenRPM = target;
+                self->_hasWrittenRPM = YES;
+                self->_lastRampAt = now;
+            }
         } else if (curMode == MGFanModeCurve) {
-            double t = isnan(curTemp) ? 50.0 : curTemp;
-            double target = [st rpmForPercent:[self curvePercentForTemperature:t]];
-            ok = [self sendHelperJSON:@{@"action": @"setTargetRPM", @"targetRPM": @(target)} errorOut:&errMsg];
-            if (ok) { self->_lastWrittenRPM = target; self->_hasWrittenRPM = YES; }
+            // 切换预设或改曲线时先走出第一步平滑斜坡，后续周期继续缓升/缓降到位
+            double desiredRPM = [st rpmForPercent:curvePct];
+            self->_lastRampAt = 0;
+            double cmdRPM = [self rampedRPMToward:desiredRPM state:st controlTemp:tForCurve now:now];
+            ok = [self sendHelperJSON:@{@"action": @"setTargetRPM", @"targetRPM": @(cmdRPM)} errorOut:&errMsg];
+            if (ok) {
+                self->_lastWrittenRPM = cmdRPM;
+                self->_hasWrittenRPM = YES;
+                self->_lastRampAt = now;
+            }
         }
         self->_helperConnectedCached = ok;
-        st = [self readFanHardwareWithTemp:curTemp];
+        st = [self readFanHardwareWithTemp:displayTemp controlTemp:effTemp];
         st.helperConnected = ok;
         if (!ok) st.statusMessage = errMsg;
 

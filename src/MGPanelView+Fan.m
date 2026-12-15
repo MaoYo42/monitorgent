@@ -33,7 +33,11 @@ static const double kFanMaxT = 100.0;
     _fanCurvePlotRect = NSZeroRect;
     _fanInstallRect = NSZeroRect;
 
-    double liveTemp = !isnan(fs.socTemp) ? fs.socTemp : (!isnan(s.temps.cpuP) ? s.temps.cpuP : s.temps.cpuE);
+    double fallbackAvg = (s && s.tempStats.group[0].count > 0)
+        ? s.tempStats.group[0].avg
+        : (s && !isnan(s.temps.cpuP) ? s.temps.cpuP : (s ? s.temps.cpuE : NAN));
+    double liveTemp = !isnan(fs.socTemp) ? fs.socTemp : fallbackAvg;
+    double ctrlTemp = !isnan(fs.controlTemp) ? fs.controlTemp : liveTemp;
     NSColor *tempCol = isnan(liveTemp) ? MGAccentSystem() : MGTempColor(liveTemp);
 
     // ================= 卡片 1：实时转速与温度 =================
@@ -44,8 +48,11 @@ static const double kFanMaxT = 100.0;
             MGDrawCard(cardR);
 
             CGFloat cy = y + kMGCardPad;
-            MGDrawText(fs.fanCount > 0 ? fs.fanName : @"未检测到物理风扇",
-                       NSMakeRect(x0 + kMGCardPad, cy, 180, 14), 10.5, secondary,
+            NSString *fanTitle = fs.fanCount > 0
+                ? [NSString stringWithFormat:@"%@ · SoC 均温", fs.fanName]
+                : @"未检测到物理风扇";
+            MGDrawText(fanTitle,
+                       NSMakeRect(x0 + kMGCardPad, cy, 220, 14), 10.5, secondary,
                        NSFontWeightMedium, NSTextAlignmentLeft, NO);
 
             // 右上角助手状态徽章
@@ -217,8 +224,8 @@ static const double kFanMaxT = 100.0;
                                active ? NSFontWeightSemibold : NSFontWeightMedium,
                                NSTextAlignmentCenter, NO);
                 }
-                if (!isnan(liveTemp)) {
-                    double tp = [fc curvePercentForTemperature:liveTemp];
+                if (!isnan(ctrlTemp)) {
+                    double tp = [fc curvePercentForTemperature:ctrlTemp];
                     MGDrawText([NSString stringWithFormat:@"目标 %.0f%%", tp],
                                NSMakeRect(x0 + kMGCardPad + innerW - 72, cy + 3, 72, 15), 10,
                                MGAccentSystem(), NSFontWeightSemibold, NSTextAlignmentRight, YES);
@@ -281,9 +288,9 @@ static const double kFanMaxT = 100.0;
                 [line stroke];
 
                 // 实时温度竖线与圆点
-                if (!isnan(liveTemp)) {
-                    double ct = fmax(kFanMinT, fmin(kFanMaxT, liveTemp));
-                    double cp = [fc curvePercentForTemperature:liveTemp];
+                if (!isnan(ctrlTemp)) {
+                    double ct = fmax(kFanMinT, fmin(kFanMaxT, ctrlTemp));
+                    double cp = [fc curvePercentForTemperature:ctrlTemp];
                     CGFloat lx = px + pw * ((ct - kFanMinT) / (kFanMaxT - kFanMinT));
                     CGFloat ly = py + ph * (1.0 - cp / 100.0);
                     NSBezierPath *vl = [NSBezierPath bezierPath];
@@ -326,7 +333,7 @@ static const double kFanMaxT = 100.0;
                     }
                 }
 
-                MGDrawText(@"拖动圆点自定义温控曲线（≥ 95°C 自动交还系统满速保护）",
+                MGDrawText(@"拖动圆点自定义曲线 · 平滑均温缓升缓降（≥ 95°C 系统接管）",
                            NSMakeRect(x0 + kMGCardPad, cy + 168, innerW, 13), 9.5, tertiary,
                            NSFontWeightRegular, NSTextAlignmentLeft, NO);
             }

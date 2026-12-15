@@ -40,7 +40,8 @@ typedef struct {
 @property (nonatomic) double maxRPM;
 @property (nonatomic) double targetRPM;
 @property (nonatomic) NSInteger hardwareMode; // 0 = auto, 1 = manual
-@property (nonatomic) double socTemp;         // °C (NAN if unavailable)
+@property (nonatomic) double socTemp;         // 平滑后的 SoC 均温 °C (NAN if unavailable)
+@property (nonatomic) double controlTemp;     // 经滞回滤波后驱动曲线的温度 °C (NAN if unavailable)
 @property (nonatomic) BOOL helperConnected;
 @property (nonatomic) BOOL emergencyOverride;
 @property (nonatomic, copy, nullable) NSString *statusMessage;
@@ -57,8 +58,8 @@ typedef struct {
 @property (nonatomic) double manualPercent; // 0 ... 100
 @property (nonatomic, copy, nullable) void (^onStateUpdated)(void);
 
-/// 每次采样周期由宿主喂入当前 SoC 温度；panelVisible=NO 时自动节流以保持近零占用
-- (void)tickWithSOCTemp:(double)socTemp panelVisible:(BOOL)panelVisible;
+/// 每次采样周期由宿主喂入当前 SoC 组均温与单点峰值温；内部做热惯性平滑、降温滞回与转速缓升缓降
+- (void)tickWithSOCTemp:(double)socTemp peakTemp:(double)peakTemp panelVisible:(BOOL)panelVisible;
 
 /// 曲线节点访问（5 个单调递增温度节点）
 - (MGFanCurvePoint)curvePointAtIndex:(NSInteger)index;
