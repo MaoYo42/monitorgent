@@ -14,7 +14,7 @@ SIGN_ID="${MONSIGN_ID:-AgentDeck Local Signing}"
 
 echo "== 清理 =="
 # 原地覆盖，不 rm -rf 整个 bundle：安全删除机制会把删掉的 app 挪进废纸篓留残影
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers" build
 
 echo "== 编译 =="
 clang -fobjc-arc -O2 -Wall \
@@ -33,8 +33,21 @@ clang -fobjc-arc -O2 -Wall \
       -o build/MonitorGent
 echo "   build/MonitorGent"
 
+clang -fobjc-arc -O2 -Wall \
+      -mmacosx-version-min=13.0 \
+      -isysroot "$SDK" \
+      -framework Foundation \
+      -framework IOKit \
+      helper/MGFanHelper.m \
+      -o build/MGFanHelper
+echo "   build/MGFanHelper"
+
 echo "== 组装 bundle =="
 cp build/MonitorGent "$APP/Contents/MacOS/MonitorGent"
+cp build/MGFanHelper "$APP/Contents/Helpers/MGFanHelper"
+cp helper/install_fan_helper.command "$APP/Contents/Resources/install_fan_helper.command"
+cp helper/uninstall_fan_helper.command "$APP/Contents/Resources/uninstall_fan_helper.command"
+chmod +x "$APP/Contents/Helpers/MGFanHelper" "$APP/Contents/Resources/install_fan_helper.command" "$APP/Contents/Resources/uninstall_fan_helper.command"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
 if [ ! -f Resources/AppIcon.icns ]; then

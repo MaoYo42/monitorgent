@@ -8,6 +8,7 @@
 #import "MGStatusIcon.h"
 #import "MGProcWatch.h"
 #import "MGAnomalyToast.h"
+#import "MGFanControl.h"
 #import <ServiceManagement/ServiceManagement.h>
 #include <unistd.h>
 #include <math.h>
@@ -162,6 +163,14 @@ static NSUInteger MGHistoryCapacity(NSTimeInterval interval) {
 
     __weak typeof(self) weakSelfInit = self;
     _alerts = [[MGAlerts alloc] init];
+    [MGFanControl shared].onStateUpdated = ^{
+        __strong typeof(weakSelfInit) self = weakSelfInit;
+        if (!self) return;
+        if (self->_popover.isShown && self->_panelView.page == MGPageFan) {
+            [self->_panelView setNeedsDisplay:YES];
+            [self resizePanelToFit];
+        }
+    };
     _procWatch = [[MGProcWatch alloc] init];
     _anomalyToast = [[MGAnomalyToast alloc] init];
 
@@ -214,6 +223,7 @@ static NSUInteger MGHistoryCapacity(NSTimeInterval interval) {
 }
 
 - (void)applicationWillTerminate:(NSNotification *)note {
+    [[MGFanControl shared] restoreSystemAutoSync];
     [_sampler stop];
     [_history flush];   // 把最后一个不满 60 秒的窗口落盘，别丢掉退出前的数据
 }
@@ -550,6 +560,10 @@ static const CGFloat kMGStatusIconSize = 16;
     _panelView.historyThrottleDays = [_throttle dailySecondsMap];
     _panelView.alertEvents = [_alerts recentEvents];
     _panelView.historyAlertDays = [_alerts dailyCountMap];
+
+    double fanTemp = !isnan(snapshot.temps.cpuP) ? snapshot.temps.cpuP : snapshot.temps.cpuE;
+    [[MGFanControl shared] tickWithSOCTemp:fanTemp
+                              panelVisible:(_popover.isShown && _panelView.page == MGPageFan)];
 
     if (_popover.isShown) {
         if (_panelView.page == MGPageHistory) [self prefetchHistoryIfNeeded];

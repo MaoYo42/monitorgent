@@ -42,6 +42,7 @@
         _tempRowLimit = 20;
         _cpuRowLimit = 6;
         _glassEnabled = YES;
+        _fanDragPointIndex = -1;
         self.wantsLayer = YES;
     }
     return self;
@@ -640,6 +641,11 @@ static void MGDrawCardHoverRing(NSRect rect, NSColor *tint, CGFloat t) {
         }
     }
 
+    // 「风扇」页交互
+    if (_page == MGPageFan) {
+        if ([self handleFanMouseDown:p]) return;
+    }
+
     // 「历史」页的时间范围 chip
     if (_page == MGPageHistory) {
         for (int i = 0; i < MGHistoryRangeCount; i++) {
@@ -686,6 +692,24 @@ static void MGDrawCardHoverRing(NSRect rect, NSColor *tint, CGFloat t) {
             return;
         }
     }
+}
+
+- (void)mouseDragged:(NSEvent *)event {
+    if (_page == MGPageFan) {
+        NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+        [self handleFanMouseDragged:p];
+        return;
+    }
+    [super mouseDragged:event];
+}
+
+- (void)mouseUp:(NSEvent *)event {
+    if (_page == MGPageFan) {
+        NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+        [self handleFanMouseUp:p];
+        return;
+    }
+    [super mouseUp:event];
 }
 
 #pragma mark - 布局
@@ -750,7 +774,7 @@ static void MGDrawCardHoverRing(NSRect rect, NSColor *tint, CGFloat t) {
             [tp fill];
         }
 
-        NSArray<NSString *> *titles = @[@"概览", @"内存", @"电池", @"I/O", @"传感器", @"历史"];
+        NSArray<NSString *> *titles = @[@"概览", @"内存", @"电池", @"I/O", @"传感器", @"风扇", @"历史"];
         CGFloat segW = cw / titles.count;
         for (NSUInteger i = 0; i < titles.count; i++) {
             _tabRects[i] = NSMakeRect(x0 + segW * i, y, segW, kMGTabH);
@@ -819,6 +843,7 @@ static void MGDrawCardHoverRing(NSRect rect, NSColor *tint, CGFloat t) {
         case MGPageBattery:  y = [self layoutBatteryAt:y x0:x0 cw:cw innerW:innerW s:s draw:draw]; break;
         case MGPageIO:       y = [self layoutIOAt:y x0:x0 cw:cw innerW:innerW s:s draw:draw]; break;
         case MGPageSensors:  y = [self layoutSensorsAt:y x0:x0 cw:cw innerW:innerW s:s draw:draw]; break;
+        case MGPageFan:      y = [self layoutFanAt:y x0:x0 cw:cw innerW:innerW s:s draw:draw]; break;
         case MGPageHistory:  y = [self layoutHistoryAt:y x0:x0 cw:cw innerW:innerW s:s draw:draw]; break;
         default: break;
     }

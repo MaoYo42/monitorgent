@@ -54,6 +54,16 @@ NS_ASSUME_NONNULL_BEGIN
     NSRect _compareRect;            // 「对比上周」开关（仅 7 天档）
     BOOL _compareOn;
 
+    // 「风扇」页交互命中区与拖拽态
+    NSRect _fanModeRects[3];
+    NSRect _fanQuickRects[4];
+    NSRect _fanPresetRects[4];
+    NSRect _fanSliderRect;
+    NSRect _fanCurvePlotRect;
+    NSRect _fanInstallRect;
+    BOOL _fanDraggingSlider;
+    NSInteger _fanDragPointIndex;
+
     // 连续动效
     CGFloat _scrollPhase;      // 趋势图滚动
     CGFloat _pillX, _pillV;    // 页签指示器弹簧
@@ -107,8 +117,14 @@ MGMetric MGHistorySlotMetric(int slot, int idx);
                     s:(MGSnapshot *)s draw:(BOOL)draw;
 - (CGFloat)layoutSensorsAt:(CGFloat)y x0:(CGFloat)x0 cw:(CGFloat)cw innerW:(CGFloat)innerW
                          s:(MGSnapshot *)s draw:(BOOL)draw;
+- (CGFloat)layoutFanAt:(CGFloat)y x0:(CGFloat)x0 cw:(CGFloat)cw innerW:(CGFloat)innerW
+                     s:(MGSnapshot *)s draw:(BOOL)draw;
 - (CGFloat)layoutHistoryAt:(CGFloat)y x0:(CGFloat)x0 cw:(CGFloat)cw innerW:(CGFloat)innerW
                          s:(MGSnapshot *)s draw:(BOOL)draw;
+
+- (BOOL)handleFanMouseDown:(NSPoint)p;
+- (void)handleFanMouseDragged:(NSPoint)p;
+- (void)handleFanMouseUp:(NSPoint)p;
 
 @end
 

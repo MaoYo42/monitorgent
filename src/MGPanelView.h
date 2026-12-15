@@ -17,6 +17,7 @@ typedef NS_ENUM(NSInteger, MGPage) {
     MGPageBattery,        // 电池环 / 详情
     MGPageIO,             // 网络 / 磁盘
     MGPageSensors,        // 传感器分组统计 / 系统信息
+    MGPageFan,            // 风扇转速 / 手动定速 / 温控曲线
     MGPageHistory,        // 历史回看 / 降频 / 告警
     MGPageCount
 };
