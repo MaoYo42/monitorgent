@@ -8,7 +8,7 @@ macOS 菜单栏硬件监测：整机功率、SoC 分解、温度、内存压力�
 
 <p>
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey">
-  <img alt="version" src="https://img.shields.io/badge/version-0.17.1-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-0.18.0-blue">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-brightgreen">
 </p>
 
@@ -67,11 +67,12 @@ macOS 菜单栏硬件监测：整机功率、SoC 分解、温度、内存压力�
 - 每个进程读能耗（`rusage_info_v6.ri_billed_energy` 差分，瓦）、磁盘读写速率、有没有可见窗口
 - 多信号加权成 0–100 **异常分**：能耗超自身基线 2/4/8 倍 +25/+40/+55，不在前台且无可见窗口 +20，
   持续 ≥60 秒 +15，同期整机温度 5 分钟涨 >3 °C +15，白名单进程 −20
-- 三级反应：≥50 菜单栏黄点；≥70 系统通知（同进程 1 小时 1 次、每天最多 5 条）；≥85 进「最近告警」
+- 三级反应：≥50 菜单栏黄点；≥70 系统通知（同进程 1 小时 1 次、每天最多 5 条）**+ 菜单栏图标下方弹窗卡片**；≥85 进「最近告警」
+- 弹窗卡片（`MGAnomalyToast`）：非激活、不抢焦点，贴着图标下滑出，10 秒自动收，点一下直接跳历史页
 - 历史页「后台异常」卡展示：进程名 · 能耗是自身基线的多少倍 · 已持续分钟，加一句人话理由
 - 能耗读的是 `rusage_info_v6.ri_energy_nj`（纳焦耳，实测单核满载约 2.4 W）；判定用「相对自己基线的倍数」，不用绝对阈值
 - 真机自测方法：写个无窗口（`LSUIElement`）、主动 `beginActivity` 禁掉 App Nap 的小 App 烧满两个核，
-  约 60 秒后会看到菜单栏黄点 + 一条「后台异常耗电」通知
+  约 60 秒后会看到菜单栏黄点 + 一条「后台异常耗电」通知 + 图标下方一张弹窗卡片
 - 边界：root 与其他用户的进程读不到 rusage，**只覆盖当前用户自己的进程**；GPU 也无法按进程归因
 
 **其他**
@@ -115,7 +116,7 @@ macOS 菜单栏硬件监测：整机功率、SoC 分解、温度、内存压力�
 
 ## 下载
 
-到 [Releases](https://github.com/baikaylyn/monitorgent/releases/latest) 下 `MonitorGent-0.17.1.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
+到 [Releases](https://github.com/baikaylyn/monitorgent/releases/latest) 下 `MonitorGent-0.18.0.dmg`，打开后把 App 拖进「应用程序」。首次打开会被 Gatekeeper 拦一下：右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里点「仍要打开」。
 
 ## 构建
 
@@ -129,7 +130,7 @@ macOS 菜单栏硬件监测：整机功率、SoC 分解、温度、内存压力�
 ./build/MonitorGent --export /tmp/mg.csv      # 导出历史库为长表 CSV（--export-json 出 JSON）
 ```
 
-当前版本 **0.17.1（build 36）**，Bundle ID `com.wilkins.monitorgent`。
+当前版本 **0.18.0（build 37）**，Bundle ID `com.wilkins.monitorgent`。
 
 > 签名：默认使用 ad-hoc（`codesign -s -`）。想固定签名身份让自启与授权在重建后保留，
 > `export MONSIGN_ID="你的证书名"` 后再构建。

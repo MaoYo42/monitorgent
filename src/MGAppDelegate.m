@@ -7,6 +7,7 @@
 #import "MGPanelView.h"
 #import "MGStatusIcon.h"
 #import "MGProcWatch.h"
+#import "MGAnomalyToast.h"
 #import <ServiceManagement/ServiceManagement.h>
 #include <unistd.h>
 #include <math.h>
@@ -86,6 +87,7 @@ static NSUInteger MGHistoryCapacity(NSTimeInterval interval) {
 
     // 后台异常程序检测
     MGProcWatch *_procWatch;
+    MGAnomalyToast *_anomalyToast;
     NSMutableArray<NSArray<NSNumber *> *> *_tempTrail;   // (t, °C) 近 5 分钟，算整机升温
 
     MGStatusMode _mode;
@@ -161,6 +163,21 @@ static NSUInteger MGHistoryCapacity(NSTimeInterval interval) {
     __weak typeof(self) weakSelfInit = self;
     _alerts = [[MGAlerts alloc] init];
     _procWatch = [[MGProcWatch alloc] init];
+    _anomalyToast = [[MGAnomalyToast alloc] init];
+
+    // 开发/预览钩子：--toast-demo 三秒后直接弹一次示例卡片，便于不制造真异常也能看位置与样式
+    if (getenv("MG_TOAST_DEMO")) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            NSDictionary *demo = @{@"count": @1, @"name": @"DemoProc", @"score": @82,
+                                   @"ratio": @6.8, @"mins": @4.0, @"watts": @3.4, @"bg": @YES,
+                                   @"reason": @"不在前台、无可见窗口 · 已持续 4 分钟 · 同期整机升温 +9.2°C"};
+            __weak typeof(self) weakSelf = self;
+            [self->_anomalyToast showWithSummary:demo
+                                      anchorView:self->_statusItem.button
+                                          onOpen:^{ [weakSelf openHistoryPage:nil]; }];
+        });
+    }
     _tempTrail = [NSMutableArray array];
     _alerts.onEvent = ^(MGAlertEvent *event) {
         __strong typeof(weakSelfInit) self = weakSelfInit;
@@ -337,6 +354,7 @@ static const CGFloat kMGStatusIconSize = 16;
 }
 
 - (void)togglePopover {
+    [_anomalyToast dismiss];
     if (_popover.isShown) {
         [_popover performClose:nil];
         return;
@@ -472,6 +490,14 @@ static const CGFloat kMGStatusIconSize = 16;
             [_alerts emitExternalRule:MGAlertRuleRunaway
                                detail:[NSString stringWithFormat:@"%@ · %@",
                                        a.name, a.reason]];
+            if (!_popover.isShown) {
+                __weak typeof(self) weakSelf = self;
+                [_anomalyToast showWithSummary:_procWatch.summary
+                                    anchorView:_statusItem.button
+                                        onOpen:^{
+                    [weakSelf openHistoryPage:nil];
+                }];
+            }
         }
     }
 

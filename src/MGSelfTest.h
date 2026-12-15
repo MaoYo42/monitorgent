@@ -24,6 +24,9 @@ int MGRenderPanelToPNG(const char *path, BOOL dark, NSInteger page);
 /// 测试专用：用固定 fixture 快照渲染，输出逐字节稳定，供金标比对。
 int MGRenderFixtureToPNG(const char *path, BOOL dark, NSInteger page);
 
+/// 离屏渲染「后台异常弹窗」（--render-toast 用）
+int MGRenderToastToPNG(const char *path, BOOL dark);
+
 /// 把温度计低/中/高/临界对照图渲染成 PNG
 int MGRenderTempIconsToPNG(const char *path);
 

@@ -2,6 +2,22 @@
 
 ## 未发布
 
+## 0.18.0 — 2026-12-15
+
+后台异常从「菜单栏黄点 + 系统通知」升级为**弹窗型警告**：检出后贴着菜单栏图标下方滑出一张小卡片。
+
+- 新文件 `src/MGAnomalyToast.h/.m`：`MGAnomalyToast` + 私有 `MGAnomalyToastView`
+  - 无边框、非激活 `NSPanel`（`NSWindowStyleMaskNonactivatingPanel`，`level = NSStatusWindowLevel`），
+    不抢焦点、不切桌面、不打断输入
+  - 位置按状态栏按钮的屏幕坐标算：右边缘对齐图标、上沿贴菜单栏下沿 6pt，并用 `visibleFrame` 夹取防出屏
+  - 内容四行：标题「后台异常耗电」+ 右侧异常分；进程名 + 能耗倍数；同行理由（自动去掉重复的倍数前缀，
+    超宽按宽度截断加省略号）；页脚「点一下看详情 · 10 秒后自动收起」
+  - 左侧强调条按分数取色：≥85 红、≥70 橙
+  - 0.16s 淡入、10 秒自动收起、`mouseDown` 触发打开面板「历史」页；面板打开时会主动收掉，避免和 popover 打架
+- 接线在 `MGAppDelegate.m`：`shouldNotifyTop` 命中时与系统通知同时弹；popover 已展开时不弹
+- 新增离屏钩子 `--render-toast <png>` / `--render-toast-light <png>`，与线上同一套绘制代码
+- `--selftest` 增加「后台异常弹窗」自检段：尺寸、长理由截断宽度、离屏出图
+
 ## 0.17.1 — 2026-12-15
 
 修两个让 0.17.0 完全失效的读数错误（都是拿真负载对照出来才暴露的）：

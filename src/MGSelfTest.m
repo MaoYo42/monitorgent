@@ -12,6 +12,7 @@
 #import "MGTheme.h"
 #import "MGSpikeFilter.h"
 #import "MGProcWatch.h"
+#import "MGAnomalyToast.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -178,9 +179,11 @@ int MGMainSelfTest(void) {
         BOOL iconOK = MGStatusIconRunSelfTest();
         printf("\n");
         BOOL procOK = [MGProcWatch runSelfTest];
+        printf("\n");
+        BOOL toastOK = [MGAnomalyToast runSelfTest];
 
         printf("\n");
-        return (iconOK && procOK) ? 0 : 1;
+        return (iconOK && procOK && toastOK) ? 0 : 1;
     }
 }
 
@@ -207,6 +210,27 @@ static int MGRenderPanelCommon(MGSnapshot *snap,
                              NSArray<NSNumber *> *netUp, NSArray<NSNumber *> *diskRead,
                              NSArray<NSNumber *> *diskWrite, NSInteger page,
                              BOOL dark, const char *path);
+
+int MGRenderToastToPNG(const char *path, BOOL dark) {
+    @autoreleasepool {
+        NSDictionary *summary = @{@"count": @1, @"name": @"MGHeatTest", @"score": @100,
+                                  @"ratio": @65.0, @"mins": @1.0, @"watts": @5.2, @"bg": @YES,
+                                  @"reason": @"能耗是自身基线 65.0 倍 · 不在前台、无可见窗口 · 已持续 1 分钟 · 同期整机升温 +9.2°C"};
+        NSImage *img = [MGAnomalyToast renderImageWithSummary:summary dark:dark];
+        NSBitmapImageRep *rep = nil;
+        for (NSImageRep *r in img.representations) {
+            if ([r isKindOfClass:NSBitmapImageRep.class]) { rep = (NSBitmapImageRep *)r; break; }
+        }
+        if (!rep) {
+            NSData *tiff = [img TIFFRepresentation];
+            rep = [NSBitmapImageRep imageRepWithData:tiff];
+        }
+        NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        if (![png writeToFile:[NSString stringWithUTF8String:path] atomically:YES]) return 2;
+        printf("弹窗已渲染: %s  (%.0f × %.0f)\n", path, img.size.width, img.size.height);
+        return 0;
+    }
+}
 
 int MGRenderPanelToPNG(const char *path, BOOL dark, NSInteger page) {
     @autoreleasepool {

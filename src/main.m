@@ -31,6 +31,10 @@ int main(int argc, const char *argv[]) {
                 && i + 1 < argc) {
                 return MGMainHistoryExport(argv[i + 1], strcmp(argv[i], "--export-json") == 0);
             }
+            if ((strcmp(argv[i], "--render-toast") == 0 ||
+                 strcmp(argv[i], "--render-toast-light") == 0) && i + 1 < argc) {
+                return MGRenderToastToPNG(argv[i + 1], strcmp(argv[i], "--render-toast") == 0);
+            }
             if ((strcmp(argv[i], "--render-fixture") == 0 ||
                  strcmp(argv[i], "--render-fixture-light") == 0) && i + 1 < argc) {
                 BOOL dark = (strcmp(argv[i], "--render-fixture") == 0);
